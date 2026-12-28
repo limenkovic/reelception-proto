@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Reelception Prototype</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="game">
+    <h1>Reelception</h1>
+
+    <div class="reels" id="reels" aria-live="off"></div>
+
+    <div class="message" id="message" role="status">&nbsp;</div>
+
+    <div class="panel">
+      <div class="stat">
+        <span class="label">Balance</span>
+        <span class="value" id="balance">–</span>
+      </div>
+      <div class="stat">
+        <span class="label">Bet</span>
+        <div class="bet">
+          <button id="bet-down" aria-label="Lower bet">−</button>
+          <span class="value" id="bet">–</span>
+          <button id="bet-up" aria-label="Raise bet">+</button>
+        </div>
+      </div>
+      <div class="stat">
+        <span class="label">Win</span>
+        <span class="value" id="win">0</span>
+      </div>
+      <button class="spin" id="spin" disabled>Spin</button>
+    </div>
+
+    <details class="paytable">
+      <summary>Paytable</summary>
+      <table id="paytable"></table>
+      <p>10 paylines, wins pay left to right. Payouts are multiples of the line bet (bet ÷ 10). ⭐ substitutes for any symbol.</p>
+    </details>
+  </main>
+
+  <script src="main.js"></script>
+</body>
+</html>

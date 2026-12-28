@@ -1,0 +1,19 @@
+{
+  "name": "reelception-proto",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Quick slot game prototype: 5x3, 10 paylines. Node.js backend, vanilla JS frontend.",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "test": "node --test",
+    "rtp": "node scripts/rtp.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "express": "^4.21.2"
+  }
+}
