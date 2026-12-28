@@ -47,10 +47,13 @@ body {
 }
 
 .bg[data-for='base'] { background-image: url('assets/base_game.jpg'); }
+.bg[data-for='buy'] { background-image: url('assets/base_game_buy.jpg'); }
 .bg[data-for='fs1'] { background-image: url('assets/freespins_lvl1.jpg'); }
 .bg[data-for='fs2'] { background-image: url('assets/freespins_lvl2.jpg'); }
 .bg[data-for='fs3'] { background-image: url('assets/freespins_lvl3.jpg'); }
 
+/* The spin that buys a bonus plays on its own background. */
+.stage[data-mode='base'][data-buy] .bg[data-for='buy'],
 .stage[data-mode='base'] .bg[data-for='base'],
 .stage[data-mode='fs1'] .bg[data-for='fs1'],
 .stage[data-mode='fs2'] .bg[data-for='fs2'],
@@ -260,7 +263,8 @@ body {
 .reel.spinning .sticky-pin { display: flex; }
 
 /* Colour of an empty reel cell in each layout, used behind a pinned wild. */
-.stage[data-mode='base'] { --cell-bg: #faeddc; }
+.stage[data-mode='base'] { --cell-bg: #4b4b4b; }
+.stage[data-mode='base'][data-buy] { --cell-bg: #faeddc; }
 .stage[data-mode='fs1'] { --cell-bg: #202c38; }
 .stage[data-mode='fs2'] { --cell-bg: #2e231f; }
 .stage[data-mode='fs3'] { --cell-bg: #362920; }
@@ -299,6 +303,34 @@ body {
   opacity: 1 !important;
   animation: scatter 0.45s ease-in-out infinite alternate;
   filter: drop-shadow(0 0 1cqw #f0c869);
+}
+
+/* Anticipation: one more scatter would start free spins or the next level. The reel
+   being held back glows, the scatters already in view pulse, the rest steps back. */
+.reel.anticipating::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+  border: 0.36cqw solid var(--hot);
+  background: radial-gradient(ellipse at center, transparent 35%, color-mix(in srgb, var(--hot) 55%, transparent) 100%);
+  box-shadow: inset 0 0 3cqw var(--hot);
+  animation: anticipate 0.4s ease-in-out infinite alternate;
+}
+
+.reel.anticipating .strip { filter: blur(0.3cqw); }
+
+.reels.anticipation .reel:not(.spinning) .cell:not(.scatter-wait) img {
+  opacity: 0.45;
+  transition: opacity 0.25s;
+}
+
+.cell.scatter-wait img { animation: scatter 0.4s ease-in-out infinite alternate; }
+
+@keyframes anticipate {
+  from { opacity: 0.55; }
+  to { opacity: 1; }
 }
 
 /* Win amount over a winning line. Same type in every mode; colour and glow follow
@@ -509,6 +541,7 @@ body {
   --message: #efe6d2;
   --accent: #f0a777;
   --glow: 0 0.15cqw 0.3cqw rgba(0, 0, 0, 0.55);
+  --hot: #e0561a; /* anticipation glow */
 }
 
 .stage[data-mode='fs1'] {
@@ -516,6 +549,7 @@ body {
   --message: #c4dcea;
   --accent: #4fe9f8;
   --glow: 0 0 0.5cqw rgba(47, 226, 245, 0.95), 0 0 1.6cqw rgba(47, 226, 245, 0.55);
+  --hot: #35e6f7; /* anticipation glow */
 }
 
 .stage[data-mode='fs2'] {
@@ -523,6 +557,7 @@ body {
   --message: #eddcc4;
   --accent: #ffbe63;
   --glow: 0 0 0.7cqw rgba(255, 170, 70, 0.6), 0 0.15cqw 0.3cqw rgba(0, 0, 0, 0.6);
+  --hot: #ffb347; /* anticipation glow */
 }
 
 .stage[data-mode='fs3'] {
@@ -530,6 +565,7 @@ body {
   --message: #e8d9c0;
   --accent: #ff9f38;
   --glow: 0.14cqw 0.14cqw 0 rgba(0, 0, 0, 0.75);
+  --hot: #ff8a1f; /* anticipation glow */
 }
 
 /* Sound on/off, top right corner. */
@@ -552,7 +588,264 @@ body {
   opacity: 0.75;
 }
 
+/* Autoplay, next to the spin button. Lit while autoplay is on. */
+.auto {
+  position: absolute;
+  left: 90.6%;
+  top: 93.2%;
+  width: 4.6%;
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  padding: 0;
+  border: 0.14cqw solid rgba(242, 235, 219, 0.75);
+  border-radius: 50%;
+  background: rgba(14, 16, 12, 0.78);
+  color: #f2ebdb;
+  font-family: var(--font-ui);
+  font-size: 1.05cqw;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.auto:hover { background: rgba(40, 46, 34, 0.92); }
+
+.auto[aria-pressed='true'] {
+  border-color: var(--hot);
+  color: var(--hot);
+  box-shadow: 0 0 1cqw var(--hot), inset 0 0 0.8cqw color-mix(in srgb, var(--hot) 45%, transparent);
+}
+
+.auto:disabled { opacity: 0.5; cursor: default; }
+
+/* Spins played by autoplay so far, next to the button while it is on. */
+.auto-count {
+  position: absolute;
+  left: 93.4%;
+  top: 93.2%;
+  translate: 0 -50%;
+  padding: 0.25cqw 0.7cqw;
+  border-radius: 1cqw;
+  background: rgba(14, 16, 12, 0.78);
+  color: var(--hot);
+  font-size: 1.25cqw;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.auto-count[hidden] { display: none; }
+
+/* Buy bonus: the button left of the bet panel and the three cards it opens. */
+.buy {
+  position: absolute;
+  left: 11.6%;
+  top: 92.4%;
+  translate: -50% -50%;
+  padding: 0.75cqw 1.3cqw;
+  border: 0.14cqw solid var(--hot);
+  border-radius: 1.6cqw;
+  background: rgba(14, 16, 12, 0.82);
+  color: #f2ebdb;
+  font-family: var(--font-ui);
+  font-size: 1.15cqw;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.buy:hover:not(:disabled) { background: rgba(40, 46, 34, 0.95); box-shadow: 0 0 1cqw var(--hot); }
+.buy:disabled { opacity: 0.45; cursor: default; }
+.buy[hidden] { display: none; }
+
+.buy-panel {
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2cqw;
+  background: rgba(8, 9, 7, 0.78);
+}
+
+.buy-panel[hidden] { display: none; }
+
+.buy-title {
+  font-size: 3cqw;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--heading);
+  text-shadow: var(--glow);
+}
+
+.buy-cards { display: flex; gap: 2cqw; }
+
+.buy-card {
+  width: 19cqw;
+  min-height: 21cqw;
+  padding: 1.8cqw 1.5cqw;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1cqw;
+  border: 0.16cqw solid rgba(242, 235, 219, 0.5);
+  border-radius: 1.2cqw;
+  /* A detail of the level's own background, muted by a dark wash so the text reads. */
+  background:
+    linear-gradient(180deg, rgba(14, 16, 14, 0.62), rgba(10, 11, 10, 0.86)),
+    var(--card-art) var(--card-at) / 640% auto no-repeat,
+    #14160f;
+  color: #f2ebdb;
+  font-family: var(--font-ui);
+  text-align: center;
+  cursor: pointer;
+  transition: translate 0.15s, border-color 0.15s, box-shadow 0.15s;
+}
+
+.buy-card[data-level='1'] { --card-art: url('assets/freespins_lvl1.jpg'); --card-at: 0% 66%; }   /* the car in the rain */
+.buy-card[data-level='2'] { --card-art: url('assets/freespins_lvl2.jpg'); --card-at: 100% 52%; }  /* the bar */
+.buy-card[data-level='3'] { --card-art: url('assets/freespins_lvl3.jpg'); --card-at: 0.5% 60%; }   /* the soldiers */
+
+.buy-card:hover:not(:disabled) { translate: 0 -0.5cqw; border-color: var(--hot); box-shadow: 0 0 1.6cqw var(--hot); }
+.buy-card:disabled { opacity: 0.45; cursor: default; }
+
+.buy-card-level {
+  font-size: 4.4cqw;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--accent);
+  text-shadow: var(--glow);
+}
+
+.buy-card-name { font-size: 1.5cqw; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--heading); }
+.buy-card-text { flex: 1; font-family: var(--font-message); font-size: 1.15cqw; font-weight: 400; line-height: 1.35; color: var(--message); }
+.buy-card-price { font-size: 2cqw; font-weight: 800; font-variant-numeric: tabular-nums; }
+.buy-card-price small { display: block; font-family: var(--font-message); font-size: 0.95cqw; font-weight: 400; color: var(--message); }
+
+.buy-close {
+  padding: 0.6cqw 1.6cqw;
+  border: 0.12cqw solid rgba(242, 235, 219, 0.6);
+  border-radius: 1.4cqw;
+  background: transparent;
+  color: #f2ebdb;
+  font-family: var(--font-ui);
+  font-size: 1.1cqw;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
 .mute:hover { background-color: rgba(40, 46, 34, 0.9); }
+
+/* Paytable and rules: the button left of the full screen button, and its panel. */
+.info {
+  right: 9.6%;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23f2ebdb' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M12 11v6'/%3E%3Ccircle cx='12' cy='7' r='0.6' fill='%23f2ebdb'/%3E%3C/svg%3E");
+}
+
+.info-panel {
+  position: absolute;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(8, 9, 7, 0.8);
+}
+
+.info-panel[hidden] { display: none; }
+
+.info-box {
+  width: 78%;
+  height: 88%;
+  display: flex;
+  flex-direction: column;
+  border: 0.16cqw solid rgba(242, 235, 219, 0.45);
+  border-radius: 1.2cqw;
+  background: linear-gradient(180deg, rgba(34, 38, 31, 0.98), rgba(14, 16, 13, 0.98));
+}
+
+.info-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 1.2cqw 2cqw;
+  border-bottom: 0.1cqw solid rgba(242, 235, 219, 0.2);
+}
+
+.info-head .buy-title { font-size: 2.2cqw; }
+
+.info-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 1.4cqw 2cqw 2cqw;
+  font-family: var(--font-message);
+  font-size: 1.15cqw;
+  line-height: 1.45;
+  color: var(--message);
+}
+
+.info-body h3 {
+  margin: 1.6cqw 0 0.7cqw;
+  font-family: var(--font-ui);
+  font-size: 1.35cqw;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--heading);
+}
+
+.info-body h3:first-child { margin-top: 0; }
+.info-body p { margin: 0 0 0.6cqw; }
+.info-body ul { margin: 0; padding-left: 1.6cqw; }
+.info-body li { margin-bottom: 0.3cqw; }
+
+.info-note { font-size: 1cqw; opacity: 0.8; }
+
+.pay-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0.8cqw; }
+
+.pay-item {
+  display: flex;
+  align-items: center;
+  gap: 0.6cqw;
+  padding: 0.6cqw;
+  border-radius: 0.7cqw;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.pay-item img { width: 5cqw; height: 5cqw; object-fit: contain; flex: none; }
+
+.pay-rows { display: grid; grid-template-columns: auto 1fr; column-gap: 0.6cqw; font-family: var(--font-ui); font-size: 1.05cqw; }
+.pay-rows span:nth-child(odd) { font-weight: 500; opacity: 0.75; }
+.pay-rows span:nth-child(even) { font-weight: 800; color: var(--accent); text-align: right; font-variant-numeric: tabular-nums; }
+
+.special-list { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.8cqw; }
+.special-list .pay-item { align-items: flex-start; }
+.special-list b { display: block; font-family: var(--font-ui); font-weight: 600; color: var(--heading); }
+
+.line-grid { display: grid; grid-template-columns: repeat(10, 1fr); gap: 0.8cqw; }
+.line { text-align: center; font-family: var(--font-ui); font-size: 0.9cqw; font-weight: 500; }
+.line-dots { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0.12cqw; margin-bottom: 0.25cqw; }
+.line-dots i { aspect-ratio: 1; border-radius: 18%; background: rgba(255, 255, 255, 0.12); }
+.line-dots i.on { background: var(--accent); }
+
+/* Full screen on/off, left of the sound button; same look, its own icons. */
+.fullscreen {
+  right: 5.4%;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23f2ebdb' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5'/%3E%3C/svg%3E");
+}
+
+.fullscreen[aria-pressed='true'] {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23f2ebdb' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5'/%3E%3C/svg%3E");
+  opacity: 1;
+}
+
+.fullscreen[hidden] { display: none; }
 
 @keyframes pop {
   from { transform: translate(-50%, -50%) scale(0.8); opacity: 0; }
@@ -574,6 +867,8 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .reels.showing-win .cell.win img,
   .cell.scatter-hit img,
+  .cell.scatter-wait img,
+  .reel.anticipating::after,
   .cell.sticky-new img,
   .cell.mult-hit .mult,
   .win-label,

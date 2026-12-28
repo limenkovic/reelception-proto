@@ -176,3 +176,27 @@ test('multiplier and sticky wilds survive the drop back to a lower level', () =>
   assert.equal(spin.freeSpins.multiplier, 7);
   assert.deepEqual(spin.freeSpins.stickyWilds, [[2, 2]]);
 });
+
+test('win cap: a spin that reaches the cap pays only what is left and ends the feature', () => {
+  const cap = config.MAX_WIN * 100;
+  const st = state([5, 4], { totalWin: cap - 30, multiplier: 50 });
+  const result = play(st, kingsWin());
+  assert.ok(result.baseWin * 50 > 30); // would have paid more than the room left
+  assert.equal(result.totalWin, 30);
+  assert.equal(result.freeSpins, null);
+  assert.deepEqual(result.feature, { type: 'end', level: 2, totalWin: cap, capped: true });
+});
+
+test('win cap: the triggering spin counts towards it', () => {
+  const cap = config.MAX_WIN * 100;
+  const st = state([5], { totalWin: cap - 1000, triggerWin: 990, multiplier: 50 });
+  const result = play(st, kingsWin());
+  assert.equal(result.totalWin, 10);
+  assert.equal(result.feature.capped, true);
+});
+
+test('win cap: wins below it are untouched', () => {
+  const result = play(state([5]), kingsWin());
+  assert.equal(result.totalWin, P.K[3] * LINE_BET);
+  assert.notEqual(result.freeSpins, null);
+});

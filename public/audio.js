@@ -91,6 +91,13 @@ const Sound = (() => {
 
     stopSpin() {
       spinLoop.stop();
+      spinLoop.rate(1);
+    },
+
+    // Anticipation: the spin loop runs faster and louder while a reel is held back.
+    setAnticipation(on) {
+      spinLoop.rate(on ? 1.35 : 1);
+      spinLoop.volume(on ? 0.7 : 0.45);
     },
 
     isMuted: () => muted,

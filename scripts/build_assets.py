@@ -28,7 +28,9 @@ OUT = ROOT / "public" / "assets"
 
 # Source layout -> output name. All four share the same geometry.
 BACKGROUNDS = {
-    "base_game_layout.png": "base_game.jpg",
+    "base_game_layout_3.png": "base_game.jpg",
+    # The previous base layout, shown only for the spin that buys a bonus.
+    "base_game_layout_2.png": "base_game_buy.jpg",
     "freespins_lvl1.png": "freespins_lvl1.jpg",
     "freespins_lvl2.png": "freespins_lvl2.jpg",
     "freespins_lvl3.png": "freespins_lvl3.jpg",
@@ -45,6 +47,8 @@ HUD_VALUE_BOXES = [
 # band, and the x range they span. Same in all four layouts to within a pixel or two.
 ROW_LINE_BANDS = [(385, 395), (556, 566)]
 ROW_LINE_X = (336, 1336)
+# Layouts whose reel panel is wider than that.
+ROW_LINE_X_FOR = {"base_game_layout_3.png": (331, 1341)}
 
 # Sheet order, left to right, top to bottom.
 SYMBOL_GRID = [
@@ -59,6 +63,13 @@ SYMBOL_COLS = [
     [(21, 340), (384, 704), (744, 1065), (1107, 1427)],
     [(18, 342), (381, 703), (740, 1068), (1108, 1427)],
 ]
+
+# The high paying symbols (the five portraits) come from symbols_all_2.png, which has
+# the same grid. Its frames are a few pixels larger, so each cell is cut that much
+# wider on every side; the symbol stays centred where it was.
+HP_NAMES = ["agent", "hacker", "architect", "soldier", "boss"]
+HP_SHEET = "symbols_all_2.png"
+HP_PAD = 4
 
 # symbols_lp.png: columns are J Q K A, rows are the look for each mode. An empty
 # folder means the base game (written next to the other symbols).
@@ -106,7 +117,8 @@ def build_background(source, target):
     # which leaves the vertical reel dividers running straight through.
     for top, bottom in ROW_LINE_BANDS:
         span = bottom - top + 2
-        for x in range(ROW_LINE_X[0], ROW_LINE_X[1] + 1):
+        line_x = ROW_LINE_X_FOR.get(source, ROW_LINE_X)
+        for x in range(line_x[0], line_x[1] + 1):
             a, b = px[x, top - 1], px[x, bottom + 1]
             for y in range(top, bottom + 1):
                 t = (y - top + 1) / span
@@ -166,13 +178,18 @@ def cut_symbol(sheet, left, top, right, bottom, target, scale=1.0):
 def build_symbols():
     out_dir = OUT / "symbols"
     sheet = Image.open(INBOX / "symbols_all.png").convert("RGBA")
+    hp_sheet = Image.open(INBOX / HP_SHEET).convert("RGBA")
     for r, names in enumerate(SYMBOL_GRID):
         top, bottom = SYMBOL_ROWS[r]
         for c, name in enumerate(names):
             if name in LP_NAMES:
                 continue  # taken from symbols_lp.png below
             left, right = SYMBOL_COLS[r][c]
-            cut_symbol(sheet, left, top, right, bottom, out_dir / f"{name}.png")
+            if name in HP_NAMES:
+                cut_symbol(hp_sheet, left - HP_PAD, top - HP_PAD, right + HP_PAD, bottom + HP_PAD,
+                           out_dir / f"{name}.png")
+            else:
+                cut_symbol(sheet, left, top, right, bottom, out_dir / f"{name}.png")
 
     lp = Image.open(INBOX / "symbols_lp.png").convert("RGBA")
     for folder, (top, bottom) in zip(LP_FOLDERS, LP_ROWS):

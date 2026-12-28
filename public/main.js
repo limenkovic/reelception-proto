@@ -9,10 +9,16 @@ const REEL_START_GAP_MS = 70; // delay between each reel starting
 const REEL_STOP_GAP_MS = 200; // delay between each reel stopping
 const REEL_SPEED = 26; // symbols per second while spinning
 const REEL_LAND_MS = 260; // settle animation when a reel stops
+const ANTICIPATION_MS = 1700; // extra spin time for the first reel that could land the deciding scatter
+const ANTICIPATION_NEXT_MS = 1000; // and for each reel after it
+const ANTICIPATION_SPEED = 1.5; // a held-back reel spins this much faster
+const AUTO_GAP_MS = 350; // pause between autoplay spins
+const AUTO_DIALOG_MS = 2500; // during autoplay a click-to-continue dialog closes by itself after this
 const WIN_CYCLE_MS = 1400; // how long each winning line and its amount are shown
 const WIN_MULT_HOLD_MS = 500; // line win with the multiplier under it, before the count-up
 const WIN_COUNT_MS = 1000; // count-up to the multiplied win, while the multiplier fades
 const WIN_MULT_AFTER_MS = 600; // the multiplied win stays this long
+const API_VERSION = 3; // what this page expects from the server (see server/index.js)
 const SCATTER_SHOW_MS = 1300; // scatters pulse this long before an announcement
 const OVERLAY_MS = 2200; // how long a timed announcement stays up
 const CONTINUE_GUARD_MS = 400; // a "click to continue" dialog ignores input for this long
@@ -26,6 +32,12 @@ const el = {
   bet: document.getElementById('bet'),
   win: document.getElementById('win'),
   spin: document.getElementById('spin'),
+  auto: document.getElementById('auto'),
+  autoCount: document.getElementById('auto-count'),
+  buy: document.getElementById('buy'),
+  buyPanel: document.getElementById('buy-panel'),
+  buyCards: document.getElementById('buy-cards'),
+  buyClose: document.getElementById('buy-close'),
   betDown: document.getElementById('bet-down'),
   betUp: document.getElementById('bet-up'),
   fsBanner: document.getElementById('fs-banner'),
@@ -36,9 +48,17 @@ const el = {
   multiplier: document.getElementById('multiplier'),
   multiplierValue: document.getElementById('multiplier-value'),
   mute: document.getElementById('mute'),
+  fullscreen: document.getElementById('fullscreen'),
+  info: document.getElementById('info'),
+  infoPanel: document.getElementById('info-panel'),
+  infoBody: document.getElementById('info-body'),
+  infoClose: document.getElementById('info-close'),
 };
 
 const state = {
+  auto: false, // autoplay is on
+  autoCount: 0, // spins autoplay has started since it was switched on
+  autoRunning: false,
   config: null,
   sessionId: null,
   balance: 0,
@@ -108,7 +128,7 @@ function money(cents) {
 function preloadImages() {
   const urls = Object.keys(state.config.symbols).map((symbol) => symbolSrc(symbol)).concat(
     FREE_SPIN_LEVELS.flatMap((level) => LOW_SYMBOLS.map((symbol) => symbolSrc(symbol, level))),
-    ['base_game', 'freespins_lvl1', 'freespins_lvl2', 'freespins_lvl3'].map((n) => `assets/${n}.jpg`),
+    ['base_game', 'base_game_buy', 'freespins_lvl1', 'freespins_lvl2', 'freespins_lvl3'].map((n) => `assets/${n}.jpg`),
   );
   // Fonts load only when first used; fetch the dialog ones now so the first dialog
   // does not appear in a fallback font.
@@ -143,6 +163,7 @@ function setMessage(text) {
 function renderMode() {
   const fs = state.freeSpins;
   const mode = fs ? `fs${fs.level}` : 'base';
+  if (fs) delete el.stage.dataset.buy; // the buy background is only for the buying spin
   Sound.setTheme(mode);
   if (el.stage.dataset.mode !== mode) {
     el.stage.dataset.mode = mode;
@@ -196,7 +217,13 @@ function renderBonuses() {
 function renderHud() {
   el.balance.textContent = money(state.balance);
   el.bet.textContent = money(currentBet());
-  const locked = state.busy || Boolean(state.freeSpins);
+  const locked = state.busy || state.auto || Boolean(state.freeSpins);
+  el.auto.disabled = false;
+  el.auto.setAttribute('aria-pressed', String(state.auto));
+  el.auto.textContent = state.auto ? 'Stop' : 'Auto';
+  el.autoCount.hidden = !state.auto;
+  el.autoCount.textContent = state.autoCount;
+  el.buy.disabled = locked || !state.config.buyBonus;
   el.betDown.disabled = locked || state.betIndex === 0;
   el.betUp.disabled = locked || state.betIndex === state.config.bets.length - 1;
   el.spin.disabled = locked || state.balance < currentBet();
@@ -276,7 +303,7 @@ function animateReels(now) {
   let active = false;
   for (const reel of state.reels) {
     if (!reel.spinning) continue;
-    reel.offset += REEL_SPEED * dt;
+    reel.offset += REEL_SPEED * (reel.boost || 1) * dt;
     let landed = false;
     while (reel.offset >= 1 && !landed) {
       reel.offset -= 1;
@@ -464,7 +491,7 @@ async function showScatters(scatters) {
 function waitForContinue() {
   return new Promise((resolve) => {
     const onPointer = (e) => {
-      if (e.target !== el.mute) done();
+      if (!e.target.closest('.mute, .auto, .info-panel')) done();
     };
     const onKey = (e) => {
       if (e.code === 'Space' || e.code === 'Enter') done();
@@ -493,11 +520,12 @@ async function announce(title, text, options = {}) {
     span.textContent = amount;
     el.overlayText.append(' ', span);
   }
-  el.overlayHint.hidden = !wait;
+  el.overlayHint.hidden = !wait || state.auto;
   el.overlay.hidden = false;
   if (wait) {
     await sleep(CONTINUE_GUARD_MS);
-    await waitForContinue();
+    // Autoplay does not wait for the player: the dialog closes by itself.
+    await Promise.race([waitForContinue(), state.auto ? sleep(AUTO_DIALOG_MS) : new Promise(() => {})]);
     el.overlay.hidden = true;
     return;
   }
@@ -526,9 +554,11 @@ async function ensureSession() {
   return session;
 }
 
-async function requestSpin() {
+// `buy` is a buy bonus option id, for the spin that buys a feature.
+async function requestSpin(buy) {
   const body = () => {
     const b = { sessionId: state.sessionId, bet: currentBet() };
+    if (buy) b.buy = buy;
     if (state.force) b.force = state.force;
     return b;
   };
@@ -545,9 +575,41 @@ async function requestSpin() {
   }
 }
 
+// Scatters needed in view to start free spins (base game) or the next level, or 0 if
+// the current level has nothing above it.
+function scattersToAdvance() {
+  const awards = state.config.freeSpins.awards[currentLevel() + 1];
+  return awards ? Math.min(...Object.keys(awards).map(Number)) : 0;
+}
+
+function canShowScatter(reelIndex) {
+  const mode = currentLevel() ? `fs${currentLevel()}` : 'base';
+  const reels = state.config.scatterReels && state.config.scatterReels[mode];
+  return reels ? Boolean(reels[reelIndex]) : true;
+}
+
+// Holds a reel back: it glows and spins faster, the landed scatters pulse.
+async function anticipate(reel, landedScatters) {
+  for (const cell of landedScatters) cell.classList.add('scatter-wait');
+  reel.el.classList.add('anticipating');
+  reel.boost = ANTICIPATION_SPEED;
+  const first = !el.reels.classList.contains('anticipation');
+  el.reels.classList.add('anticipation');
+  Sound.setAnticipation(true);
+  await sleep(first ? ANTICIPATION_MS : ANTICIPATION_NEXT_MS);
+  reel.boost = 1;
+  reel.el.classList.remove('anticipating');
+}
+
+function endAnticipation(landedScatters) {
+  el.reels.classList.remove('anticipation');
+  for (const cell of landedScatters) cell.classList.remove('scatter-wait');
+  Sound.setAnticipation(false);
+}
+
 // Spins the reels once and lands the server's result. Returns the result, or null if
 // the request failed. Works for paid spins and free spins alike.
-async function playSpin() {
+async function playSpin(buy = null) {
   clearHighlights();
   setMessage('');
   if (state.freeSpins) {
@@ -556,7 +618,7 @@ async function playSpin() {
     renderMode();
   } else {
     el.win.textContent = money(0);
-    state.balance -= currentBet(); // shown immediately; server balance is authoritative
+    state.balance -= buy ? buy.price * currentBet() : currentBet(); // shown immediately; server balance is authoritative
   }
   renderHud();
 
@@ -565,20 +627,37 @@ async function playSpin() {
   state.reels.forEach((reel, i) => setTimeout(() => startReel(reel), i * REEL_START_GAP_MS));
 
   try {
-    const [result] = await Promise.all([requestSpin(), sleep(MIN_SPIN_MS)]);
+    const [result] = await Promise.all([requestSpin(buy && buy.id), sleep(MIN_SPIN_MS)]);
+    // Anticipation: once enough scatters have landed that one more starts free spins
+    // or the next level, every reel that can still bring it spins on for a while.
+    const need = scattersToAdvance();
+    const landedScatters = [];
     for (const reel of state.reels) {
+      const column = result.grid[reel.index];
+      if (need && landedScatters.length === need - 1 && canShowScatter(reel.index)) {
+        await anticipate(reel, landedScatters);
+      }
       const values = {};
       for (const m of result.multipliers) if (m.reel === reel.index) values[m.row] = m.value;
-      await stopReel(reel, result.grid[reel.index], values);
+      await stopReel(reel, column, values);
+      column.forEach((symbol, row) => {
+        if (symbol === state.config.scatter) landedScatters.push(state.cells[reel.index][row]);
+      });
       if (reel.index === state.reels.length - 1) Sound.stopSpin();
       else await sleep(REEL_STOP_GAP_MS);
     }
+    endAnticipation(landedScatters);
     await sleep(REEL_LAND_MS); // let the last reel settle before anything is shown on it
     state.balance = result.balance;
     renderHud();
     return result;
   } catch (err) {
     Sound.stopSpin();
+    endAnticipation([...el.reels.querySelectorAll('.scatter-wait')]);
+    for (const reel of state.reels) {
+      reel.boost = 1;
+      reel.el.classList.remove('anticipating');
+    }
     await sleep(state.reels.length * REEL_START_GAP_MS); // every reel has started by now
     state.reels.forEach(haltReel);
     setMessage(err.message);
@@ -633,7 +712,10 @@ async function runFreeSpins() {
       state.freeSpins = result.freeSpins;
       renderMode();
       bumpBanner();
-      await announce(`+${feature.awarded} free spins`, '', { ms: 1300 });
+      // Spins for the current level in the heading, for the levels below in the message.
+      const below = (feature.added || []).slice(0, -1)
+        .map((spins, i) => `Level ${i + 1} +${spins}`).reverse().join('  ·  ');
+      await announce(`+${feature.awarded} free ${feature.awarded === 1 ? 'spin' : 'spins'}`, below, { ms: below ? 2000 : 1300 });
     } else if (feature && feature.type === 'levelUp') {
       await showScatters(result.scatters);
       state.freeSpins = result.freeSpins;
@@ -650,7 +732,7 @@ async function runFreeSpins() {
       clearHighlights();
       state.freeSpins = null;
       renderMode(); // back to the base game first, so the summary uses its dialog and music
-      await announce('Free spins complete', 'Total win', { ms: 3000, amount: money(feature.totalWin) });
+      await announce(feature.capped ? 'Max win' : 'Free spins complete', 'Total win', { ms: feature.capped ? 4500 : 3000, amount: money(feature.totalWin) });
     } else {
       state.freeSpins = result.freeSpins;
       renderMode();
@@ -658,15 +740,24 @@ async function runFreeSpins() {
   }
 }
 
-// A paid spin, plus the whole free spins feature if it triggers one.
-async function spin() {
-  if (state.busy || state.freeSpins || state.balance < currentBet()) return;
+// A paid spin, plus the whole free spins feature if it triggers one. Returns false
+// if no spin was played. `showAll` waits until every winning line has been shown once
+// (autoplay); otherwise the player can spin again straight away.
+async function spin(showAll = false, buy = null) {
+  const cost = buy ? buy.price * currentBet() : currentBet();
+  if (state.busy || state.freeSpins || state.balance < cost) return false;
   state.busy = true;
+  if (buy) el.stage.dataset.buy = buy.id;
   try {
-    const result = await playSpin();
-    if (!result) return;
+    const result = await playSpin(buy);
+    if (!result) {
+      // The spin may still have happened on the server and started free spins.
+      if (state.freeSpins) await runFreeSpins();
+      return false;
+    }
     el.win.textContent = money(result.totalWin);
     const shown = showWins(result.wins);
+    if (showAll) await shown;
 
     if (result.feature && result.feature.type === 'trigger') {
       await shown;
@@ -681,8 +772,195 @@ async function spin() {
       await announce('Free spins', `${result.feature.awarded} spins`, { wait: true });
       await runFreeSpins();
     }
+    return true;
+  } catch (err) {
+    await recover(err);
+    // Free spins that are still owed are played out; a second failure stops there.
+    if (state.freeSpins) await runFreeSpins().catch(recover);
+    return false;
   } finally {
+    delete el.stage.dataset.buy;
     state.busy = false;
+    renderHud();
+  }
+}
+
+// Paytable and rules, built from the game config so it always shows what is played.
+// Pays are shown in money at the current bet.
+function openInfoPanel() {
+  const cfg = state.config;
+  const level = currentLevel();
+  const lineBet = currentBet() / cfg.paylines.length;
+  const html = (tag, className, text) => {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  };
+  const icon = (symbol) => {
+    const img = document.createElement('img');
+    img.src = symbolSrc(symbol, level);
+    img.alt = cfg.symbols[symbol].name || symbol;
+    return img;
+  };
+  const list = (items) => {
+    const ul = html('ul');
+    for (const item of items) ul.append(html('li', '', item));
+    return ul;
+  };
+  const range = (awards) => Object.entries(awards).map(([scatters, spins]) => `${scatters} = ${spins}`).join(', ');
+  const body = [];
+
+  body.push(html('h3', '', 'Symbol pays'));
+  const grid = html('div', 'pay-grid');
+  const paying = Object.keys(cfg.paytable).sort((a, b) => cfg.paytable[b][5] - cfg.paytable[a][5]);
+  for (const symbol of paying) {
+    const item = html('div', 'pay-item');
+    const rows = html('div', 'pay-rows');
+    for (const count of [5, 4, 3]) {
+      rows.append(html('span', '', `${count}x`), html('span', '', money(cfg.paytable[symbol][count] * lineBet)));
+    }
+    item.append(icon(symbol), rows);
+    grid.append(item);
+  }
+  body.push(grid, html('p', 'info-note', `Pays shown at the current bet of ${money(currentBet())}. Wins pay left to right on ${cfg.paylines.length} lines, from 3 of a kind; only the best win per line is paid.`));
+
+  body.push(html('h3', '', 'Special symbols'));
+  const specials = html('div', 'special-list');
+  const special = (symbol, name, text) => {
+    const item = html('div', 'pay-item');
+    const words = html('div');
+    words.append(html('b', '', name), document.createTextNode(text));
+    item.append(icon(symbol), words);
+    specials.append(item);
+  };
+  special('WILD', 'Wild', 'Stands in for every symbol except Bonus and the multiplier, and pays on its own line.');
+  special(cfg.scatter, 'Bonus', 'Counts anywhere on the reels and starts free spins or the next level. Pays nothing itself.');
+  special(cfg.multiplierSymbol, 'Multiplier', 'Free spins only. Shows x2 to x100. On a winning spin all multipliers in view are added together and multiply the win.');
+  body.push(specials);
+
+  body.push(html('h3', '', 'Free spins'));
+  const fs = cfg.freeSpins;
+  body.push(list([
+    `Base game: Bonus symbols start level 1 (${range(fs.awards[1])} spins).`,
+    `Level 1: Bonus on every reel. ${fs.retrigger[1].scatters} add ${fs.retrigger[1].spins[0]} spin; ${range(fs.awards[2])} spins start level 2. Multipliers multiply the win of the spin they land on.`,
+    `Level 2: Bonus on reels 1, 3 and 5. ${fs.retrigger[2].scatters} add ${fs.retrigger[2].spins[1]} spin here and ${fs.retrigger[2].spins[0]} on level 1; 3 start level 3 with ${fs.awards[3][3]} spins. Multipliers on a winning spin are also added to a multiplier that stays for the rest of the feature.`,
+    `Level 3: Bonus on reel 3 only; one adds ${fs.retrigger[3].spins[2]} spin here, ${fs.retrigger[3].spins[1]} on level 2 and ${fs.retrigger[3].spins[0]} on level 1. Every wild that lands stays in place for the rest of the feature.`,
+    'Each level has its own spin counter. When a level runs out, play returns to the level below with the spins it had left, keeping the multiplier and sticky wilds.',
+    `The most a round can pay is ${cfg.maxWin.toLocaleString('en')} times the bet; free spins end when it is reached.`,
+  ]));
+
+  if (cfg.buyBonus) {
+    body.push(html('h3', '', 'Buy bonus'));
+    body.push(list(cfg.buyBonus.map((o) => `${o.name} (${o.price} x bet): ${o.text}`)));
+  }
+
+  body.push(html('h3', '', 'Paylines'));
+  const lines = html('div', 'line-grid');
+  cfg.paylines.forEach((line, index) => {
+    const box = html('div', 'line');
+    const dots = html('div', 'line-dots');
+    for (let row = 0; row < cfg.rows; row++) {
+      for (let reel = 0; reel < cfg.reels; reel++) dots.append(html('i', line[reel] === row ? 'on' : ''));
+    }
+    box.append(dots, document.createTextNode(String(index + 1)));
+    lines.append(box);
+  });
+  body.push(lines);
+
+  el.infoBody.replaceChildren(...body);
+  el.infoBody.scrollTop = 0;
+  el.infoPanel.hidden = false;
+}
+
+// Buy bonus: three cards, priced at the current bet. Choosing one plays a spin that
+// costs the price and starts the feature.
+function openBuyPanel() {
+  if (state.busy || state.auto || state.freeSpins) return;
+  el.buyCards.replaceChildren(...state.config.buyBonus.map((option) => {
+    const card = document.createElement('button');
+    card.className = 'buy-card';
+    card.dataset.level = Math.max(1, ...option.guarantee); // picks the card's background
+    card.disabled = state.balance < option.price * currentBet();
+    const part = (className, text) => {
+      const div = document.createElement('div');
+      div.className = className;
+      div.textContent = text;
+      return div;
+    };
+    const price = part('buy-card-price', money(option.price * currentBet()));
+    const times = document.createElement('small');
+    times.textContent = `${option.price} x bet`;
+    price.append(times);
+    card.append(part('buy-card-level', String(option.id)), part('buy-card-name', option.name), part('buy-card-text', option.text), price);
+    card.addEventListener('click', () => {
+      el.buyPanel.hidden = true;
+      spin(false, option);
+    });
+    return card;
+  }));
+  el.buyPanel.hidden = false;
+}
+
+// Something unexpected broke while showing a result. Say so, put the reels back in
+// order and carry on from what the server says the state is, so the game never
+// just stops.
+async function recover(err) {
+  console.error(err);
+  Sound.stopSpin();
+  endAnticipation([...el.reels.querySelectorAll('.scatter-wait')]);
+  clearHighlights();
+  el.overlay.hidden = true;
+  for (const reel of state.reels) {
+    reel.boost = 1;
+    reel.el.classList.remove('anticipating');
+    if (reel.spinning) haltReel(reel);
+  }
+  setMessage(`Something went wrong: ${err.message}`);
+  const session = await ensureSession().catch(() => null);
+  if (session) {
+    state.balance = session.balance;
+    state.freeSpins = session.freeSpins;
+    if (state.freeSpins) {
+      state.persistent = state.freeSpins.multiplier;
+      state.sticky = state.freeSpins.stickyWilds;
+    }
+  }
+  renderMode();
+  renderBonuses();
+  renderHud();
+}
+
+// Autoplay: spins until the button is pressed again. It also stops when the balance
+// no longer covers the bet or a spin fails.
+function toggleAutoplay() {
+  state.auto = !state.auto;
+  if (state.auto) state.autoCount = 0;
+  renderHud();
+  if (state.auto && !state.autoRunning) runAutoplay();
+}
+
+async function runAutoplay() {
+  state.autoRunning = true;
+  try {
+    while (state.auto) {
+      // Whatever is going on (a spin, free spins) finishes first.
+      if (state.busy) {
+        await sleep(100);
+        continue;
+      }
+      if (state.balance < currentBet()) {
+        setMessage('Autoplay stopped: balance too low');
+        break;
+      }
+      state.autoCount += 1;
+      renderHud();
+      if (!(await spin(true))) break;
+      if (state.auto) await sleep(AUTO_GAP_MS);
+    }
+  } finally {
+    state.auto = false;
+    state.autoRunning = false;
     renderHud();
   }
 }
@@ -694,6 +972,9 @@ async function resumeFreeSpins() {
   renderHud();
   try {
     await runFreeSpins();
+  } catch (err) {
+    await recover(err);
+    if (state.freeSpins) await runFreeSpins().catch(recover);
   } finally {
     state.busy = false;
     renderHud();
@@ -711,6 +992,9 @@ function changeBet(delta) {
 async function init() {
   try {
     state.config = await api('/api/config');
+    if (state.config.apiVersion !== API_VERSION) {
+      throw new Error('the game server is running an older version. Stop it and start it again.');
+    }
     state.betIndex = Math.max(0, state.config.bets.indexOf(state.config.defaultBet));
     const [session] = await Promise.all([ensureSession(), preloadImages()]);
     state.freeSpins = session.freeSpins;
@@ -728,7 +1012,13 @@ async function init() {
     return;
   }
 
-  el.spin.addEventListener('click', spin);
+  el.spin.addEventListener('click', () => spin());
+  el.auto.addEventListener('click', toggleAutoplay);
+  el.buy.addEventListener('click', openBuyPanel);
+  el.info.addEventListener('click', openInfoPanel);
+  el.infoClose.addEventListener('click', () => { el.infoPanel.hidden = true; });
+  el.infoPanel.addEventListener('click', (e) => { if (e.target === el.infoPanel) el.infoPanel.hidden = true; });
+  el.buyClose.addEventListener('click', () => { el.buyPanel.hidden = true; });
   el.betDown.addEventListener('click', () => changeBet(-1));
   el.betUp.addEventListener('click', () => changeBet(1));
   const showMute = () => el.mute.setAttribute('aria-pressed', String(Sound.isMuted()));
@@ -737,20 +1027,37 @@ async function init() {
     showMute();
   });
   showMute();
+
+  // Full screen, where the browser allows it (not on iPhone).
+  const root = document.documentElement;
+  const enter = root.requestFullscreen || root.webkitRequestFullscreen;
+  const leave = document.exitFullscreen || document.webkitExitFullscreen;
+  const isFull = () => Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+  if (enter && leave) {
+    el.fullscreen.hidden = false;
+    el.fullscreen.addEventListener('click', () => {
+      const done = isFull() ? leave.call(document) : enter.call(root);
+      if (done && done.catch) done.catch(() => {});
+    });
+    const showFull = () => el.fullscreen.setAttribute('aria-pressed', String(isFull()));
+    document.addEventListener('fullscreenchange', showFull);
+    document.addEventListener('webkitfullscreenchange', showFull);
+  }
+
   document.addEventListener('keydown', (e) => {
     if (e.code === 'Space' && !e.repeat) {
       e.preventDefault();
-      spin();
+      if (!state.auto) spin();
     }
     // Testing aid (server started with --cheats=1). Keys set up the next spin,
     // including the next automatic free spin, and can be combined:
-    //   2-5  that many scatters        K  a guaranteed line win
+    //   1-5  that many scatters        K  a guaranteed line win
     //   M    a win plus one multiplier symbol (press again for more)
     //   W    two wilds on the top row
     if (state.config.cheats) {
       const force = state.force || {};
       const key = e.key.toLowerCase();
-      if (/^[2-5]$/.test(key)) force.scatters = Number(key);
+      if (/^[1-5]$/.test(key)) force.scatters = Number(key);
       else if (key === 'k') force.win = true;
       else if (key === 'm') Object.assign(force, { win: true, cash: (force.cash || 0) + 1 });
       else if (key === 'w') force.wilds = 2;

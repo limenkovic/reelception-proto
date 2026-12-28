@@ -30,10 +30,10 @@ const SYMBOLS = {
 
 // Payouts as multiples of the line bet, indexed by count of matching symbols (3, 4, 5).
 const PAYTABLE = {
-  J: { 3: 5, 4: 15, 5: 50 },
-  Q: { 3: 5, 4: 15, 5: 50 },
-  K: { 3: 5, 4: 20, 5: 75 },
-  A: { 3: 5, 4: 20, 5: 75 },
+  J: { 3: 2, 4: 10, 5: 40 },
+  Q: { 3: 2, 4: 10, 5: 40 },
+  K: { 3: 3, 4: 15, 5: 60 },
+  A: { 3: 3, 4: 15, 5: 60 },
   BOSS: { 3: 15, 4: 40, 5: 150 },
   SOLDIER: { 3: 20, 4: 60, 5: 200 },
   ARCHITECT: { 3: 25, 4: 75, 5: 250 },
@@ -68,22 +68,43 @@ const PAYLINES = [
 // number of paylines so the line bet is a whole number of cents.
 const BETS = [20, 50, 100, 200, 500];
 const DEFAULT_BET = 100;
-const START_BALANCE = 10000;
+const START_BALANCE = 100000;
 
 // Free spins. Scatters count anywhere in the window; a reel can show at most one.
 // Levels stack: moving up a level pauses the current one, and when the new level's
 // spins run out the game drops back and plays the spins that were left.
+// Most a round can pay, in bets. A round is a paid spin plus the free spins it leads
+// to. When the free spins reach the cap they pay up to it and end at once.
+const MAX_WIN = 20000;
+
+// Buy bonus: pay `price` bets for a spin that lands three scatters and starts free
+// spins. `guarantee` lists the levels that are certain to be reached: each one is
+// triggered before half of the spins of the level below have been played, unless it
+// happens by itself sooner. Prices are placeholders, not calculated yet.
+const BUY_BONUS = [
+  { id: 1, name: 'Free spins', text: 'Starts free spins on level 1.', price: 80, guarantee: [] },
+  { id: 2, name: 'Level 2 guaranteed', text: 'Level 2 is triggered before half of level 1 is played.', price: 200, guarantee: [2] },
+  { id: 3, name: 'Level 3 guaranteed', text: 'Level 2 before half of level 1, then level 3 before half of level 2.', price: 500, guarantee: [2, 3] },
+];
+
 const FREE_SPINS = {
   levels: 3,
   // Level being entered -> scatter count -> spins awarded for that level.
   awards: {
-    1: { 3: 15, 4: 20, 5: 25 }, // base game -> level 1
-    2: { 3: 10, 4: 15, 5: 20 }, // level 1 -> level 2
-    3: { 3: 5, 4: 10, 5: 15 }, // level 2 -> level 3
+    1: { 3: 10, 4: 12, 5: 15 }, // base game -> level 1
+    2: { 3: 6, 4: 8, 5: 10 }, // level 1 -> level 2
+    3: { 3: 5 }, // level 2 -> level 3: always 5 spins
   },
-  // During free spins, this many scatters (short of a level-up) add spins to the current level.
-  retriggerScatters: 2,
-  retriggerSpins: 2,
+  // Retrigger per level: this many scatters (short of a level-up) add spins. `spins`
+  // lists what is added to each level's counter, level 1 first; the last entry is the
+  // level being played. The scatter counts match where the scatter sits on each
+  // level's reels (see reelsets.js): every reel on level 1, reels 1, 3 and 5 on
+  // level 2, reel 3 only on level 3.
+  retrigger: {
+    1: { scatters: 2, spins: [1] },
+    2: { scatters: 2, spins: [3, 1] },
+    3: { scatters: 1, spins: [9, 3, 1] },
+  },
   // What each level adds. On every level the multipliers on a winning spin are added
   // together and multiply that spin's win.
   //   persistMultipliers: those multipliers are also added to a multiplier that stays
@@ -126,6 +147,8 @@ module.exports = {
   DEFAULT_BET,
   START_BALANCE,
   FREE_SPINS,
+  MAX_WIN,
+  BUY_BONUS,
   MODES,
   REEL_SETS,
   REEL_STRIPS,

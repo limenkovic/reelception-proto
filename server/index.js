@@ -11,6 +11,8 @@ const freeSpins = require('./game/freeSpins');
 // variable CHEATS=1): a spin request may then carry `force`, see forcedGrid below.
 const CHEATS = process.argv.includes('--cheats=1') || process.env.CHEATS === '1';
 
+const API_VERSION = 3; // keep in step with API_VERSION in public/main.js
+
 const app = express();
 app.use(express.json());
 app.use(express.static(path.join(__dirname, '..', 'public')));
@@ -43,6 +45,14 @@ app.get('/api/config', (req, res) => {
     scatter: config.SCATTER,
     multiplierSymbol: config.MULTIPLIER,
     freeSpins: config.FREE_SPINS,
+    maxWin: config.MAX_WIN,
+    buyBonus: config.BUY_BONUS,
+    // Raised whenever the client needs something new from the server, so that a page
+    // talking to a server that was not restarted says so instead of misbehaving.
+    apiVersion: API_VERSION,
+    // Per mode, which reels carry a scatter (the client uses it for anticipation).
+    scatterReels: Object.fromEntries(config.MODES.map((mode) =>
+      [mode, config.REEL_SETS[mode].map((strip) => strip.includes(config.SCATTER))])),
     cheats: CHEATS,
   });
 });
@@ -72,17 +82,29 @@ function publicFreeSpins(state) {
 }
 
 // Cheats. `force` may hold:
-//   scatters: n  n scatters on the middle row, on reels that can show one at this level
+//   scatters: n  n scatters, on reels picked at random from those that carry one at
+//                this level and on a random row; n is capped at the number of such
+//                reels (5 in the base game and on level 1, 3 on level 2, 1 on level 3)
 //   win: true    three kings on the bottom row (a guaranteed line win)
 //   cash: n      n multiplier symbols on the top row, from the right
 //   wilds: n     n wilds on the top row, from the left
 // Returns a function that rewrites the grid in place.
-function forcedGrid(force, strips) {
+// `stickyWilds` are the locked wild positions; a scatter is kept off them where it
+// can be, since a sticky wild would cover it.
+function forcedGrid(force, strips, stickyWilds = []) {
+  const pick = (n) => Math.floor(Math.random() * n);
   return (grid) => {
     if (Number.isInteger(force.scatters)) {
       grid.forEach((column) => column.forEach((s, row) => { if (s === config.SCATTER) column[row] = 'J'; }));
       const reels = strips.map((strip, reel) => (strip.includes(config.SCATTER) ? reel : -1)).filter((r) => r >= 0);
-      for (const reel of reels.slice(0, force.scatters)) grid[reel][1] = config.SCATTER;
+      const count = Math.min(Math.max(force.scatters, 0), reels.length);
+      for (let i = 0; i < count; i++) {
+        const [reel] = reels.splice(pick(reels.length), 1);
+        const rows = [...Array(config.ROWS).keys()];
+        const free = rows.filter((row) => !stickyWilds.some(([r, w]) => r === reel && w === row));
+        const from = free.length ? free : rows;
+        grid[reel][from[pick(from.length)]] = config.SCATTER;
+      }
     }
     if (force.win) for (let reel = 0; reel < 3; reel++) grid[reel][2] = 'K';
     for (let i = 0; i < Math.min(force.cash || 0, config.REELS); i++) grid[config.REELS - 1 - i][0] = config.MULTIPLIER;
@@ -97,7 +119,8 @@ app.post('/api/spin', (req, res) => {
 
   const level = freeSpins.currentLevel(session.freeSpins);
   const force = CHEATS && body.force && typeof body.force === 'object' ? body.force : null;
-  const tweak = force ? forcedGrid(force, config.stripsFor(level)) : null;
+  const sticky = session.freeSpins ? session.freeSpins.stickyWilds : [];
+  const tweak = force ? forcedGrid(force, config.stripsFor(level), sticky) : null;
 
   // A free spin costs nothing and always plays at the bet that triggered the feature.
   if (session.freeSpins) {
@@ -125,12 +148,45 @@ app.post('/api/spin', (req, res) => {
 
   const bet = body.bet;
   if (!config.BETS.includes(bet)) return res.status(400).json({ error: 'Invalid bet' });
+
+  // Buy bonus: the spin costs the option's price and lands three scatters.
+  if (body.buy !== undefined) {
+    const option = config.BUY_BONUS.find((o) => o.id === body.buy);
+    if (!option) return res.status(400).json({ error: 'Unknown buy bonus option' });
+    const cost = option.price * bet;
+    if (session.balance < cost) return res.status(400).json({ error: 'Insufficient balance' });
+    session.balance -= cost;
+    const round = engine.playRound(bet, undefined, config.stripsFor(0), (grid) => {
+      forcedGrid({ scatters: 3 }, config.stripsFor(0))(grid);
+    });
+    session.balance += round.totalWin;
+    const outcome = freeSpins.afterBaseSpin(round.scatters.count, bet, round.totalWin, option.guarantee);
+    session.freeSpins = outcome.freeSpins;
+    return res.json({
+      grid: round.grid,
+      wins: round.wins,
+      baseWin: round.totalWin,
+      totalWin: round.totalWin,
+      scatters: round.scatters,
+      multipliers: [],
+      stickyWilds: [],
+      newStickyWilds: [],
+      bet,
+      balance: session.balance,
+      wasFreeSpin: false,
+      level: 0,
+      bought: option.id,
+      feature: outcome.feature,
+      freeSpins: publicFreeSpins(session.freeSpins),
+    });
+  }
+
   if (session.balance < bet) return res.status(400).json({ error: 'Insufficient balance' });
   session.balance -= bet;
 
   const round = engine.playRound(bet, undefined, config.stripsFor(0), tweak);
   session.balance += round.totalWin;
-  const outcome = freeSpins.afterBaseSpin(round.scatters.count, bet);
+  const outcome = freeSpins.afterBaseSpin(round.scatters.count, bet, round.totalWin);
   session.freeSpins = outcome.freeSpins;
 
   res.json({
@@ -154,5 +210,5 @@ app.post('/api/spin', (req, res) => {
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => {
   console.log(`Reelception prototype running at http://localhost:${PORT}`);
-  if (CHEATS) console.log('Cheats are ON: keys 2-5 force that many scatters on the next spin.');
+  if (CHEATS) console.log('Cheats are ON: keys 1-5 force that many scatters on the next spin.');
 });

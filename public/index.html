@@ -16,6 +16,7 @@
        data-mode picks the background: base, fs1, fs2 or fs3. -->
   <main class="stage" id="stage" data-mode="base">
     <div class="bg" data-for="base"></div>
+    <div class="bg" data-for="buy"></div>
     <div class="bg" data-for="fs1"></div>
     <div class="bg" data-for="fs2"></div>
     <div class="bg" data-for="fs3"></div>
@@ -40,6 +41,17 @@
     <div class="toast" id="message" role="status" hidden></div>
 
     <button class="mute" id="mute" aria-label="Sound on or off" aria-pressed="false"></button>
+    <button class="mute info" id="info" aria-label="Paytable and rules"></button>
+    <div class="info-panel" id="info-panel" hidden>
+      <div class="info-box">
+        <div class="info-head">
+          <div class="buy-title">Paytable</div>
+          <button class="buy-close" id="info-close">Close</button>
+        </div>
+        <div class="info-body" id="info-body"></div>
+      </div>
+    </div>
+    <button class="mute fullscreen" id="fullscreen" aria-label="Full screen on or off" aria-pressed="false" hidden></button>
 
     <button class="hit bet-btn" id="bet-down" aria-label="Lower bet"></button>
     <span class="value" id="bet"></span>
@@ -49,6 +61,15 @@
     <span class="value" id="balance"></span>
 
     <button class="hit spin" id="spin" aria-label="Spin" disabled></button>
+    <button class="auto" id="auto" aria-pressed="false" disabled>Auto</button>
+    <span class="auto-count" id="auto-count" hidden></span>
+
+    <button class="buy" id="buy" disabled>Buy bonus</button>
+    <div class="buy-panel" id="buy-panel" hidden>
+      <div class="buy-title">Buy bonus</div>
+      <div class="buy-cards" id="buy-cards"></div>
+      <button class="buy-close" id="buy-close">Close</button>
+    </div>
   </main>
 
   <script src="vendor/howler/howler.min.js"></script>
