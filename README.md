@@ -11,7 +11,7 @@ BONUS is the scatter and counts anywhere on the reels.
 
 - Base game: 3 / 4 / 5 scatters start level 1 with 10 / 12 / 15 spins.
 - Level 1: 3 / 4 / 5 scatters start level 2 with 6 / 8 / 10 spins.
-- Level 2: 3 scatters start level 3 with 5 spins (the only amount level 3 is entered with).
+- Level 2: 3 scatters start level 3 with 4 spins (the only amount level 3 is entered with).
 - Where the scatter can land: every reel in the base game and on level 1; reels 1, 3 and 5
   on level 2; reel 3 only on level 3.
 - Retriggers:
@@ -56,12 +56,17 @@ from the current reel sets and paytable. `npm run constraints` prints them all (
 minute, because the free spins return is simulated); `npm test` checks the exact ones.
 
 - Base game: free spins trigger on average once every 100 to 120 spins.
+- Base game: gaps between features are even. The reels alone start free spins about once in
+  270 spins; on top of that a dry spell guarantee forces three scatters on a spin drawn
+  evenly between 90 and 210 paid spins after the last feature (`TRIGGER_GUARANTEE` in the
+  config). No gap is longer than 210 spins and at most 10% are under 25.
 - Base game reels: mostly low paying symbols, high paying at most a quarter of the reel.
 - Base game returns 60%.
 - Free spins return 35%.
-- Level 2 is reached in about 60% of features.
+- Level 2 is reached in about 40% of features, level 3 in 2 to 3%.
 - Level 2: one multiplier symbol lands per spin on average.
-- About half of level 1 spins and a quarter of level 2 spins win (before any sticky wilds).
+- About 6 in 10 level 1 spins and a quarter of level 2 spins win (before any sticky wilds).
+  Level 1 is the collector: it pays often and carries the multiplier and sticky wilds won above.
 - Level 3: one wild lands per spin on average.
 - A round (paid spin plus its free spins) pays at most 20,000 times the bet. When the free
   spins reach the cap they pay up to it and end at once with a "Max win" dialog.

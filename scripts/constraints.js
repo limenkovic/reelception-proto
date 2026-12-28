@@ -32,6 +32,18 @@ const CONSTRAINTS = [
     },
   },
   {
+    id: 'trigger-consistency',
+    text: 'Base game: gaps between features are even - at most 10% under 25 spins, none over 220',
+    measure() {
+      const gaps = math.triggerGaps(sets.base);
+      const short = gaps.within(24);
+      return {
+        ok: short <= 0.10 && config.TRIGGER_GUARANTEE.to <= 220,
+        value: `${pct(short)} of gaps under 25 spins, longest possible ${config.TRIGGER_GUARANTEE.to}, half between ${gaps.quantile(0.25)} and ${gaps.quantile(0.75)}`,
+      };
+    },
+  },
+  {
     id: 'base-symbol-mix',
     text: 'Base game reels: mostly low paying symbols, high paying at most a quarter of the reel',
     measure() {
@@ -50,10 +62,10 @@ const CONSTRAINTS = [
   },
   {
     id: 'level-2-chance',
-    text: 'Free spins: level 2 is reached in about 60% of features (57% to 63%)',
+    text: 'Free spins: level 2 is reached in about 40% of features (37% to 45%)',
     measure() {
       const chance = math.chanceOfLevel2(sets.base, sets.fs1);
-      return { ok: chance >= 0.57 && chance <= 0.63, value: pct(chance) };
+      return { ok: chance >= 0.37 && chance <= 0.45, value: pct(chance) };
     },
   },
   {

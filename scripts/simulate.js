@@ -38,6 +38,14 @@ if (baseSpins) {
   console.log(`  winning spins     ${pct(sim.hits / baseSpins)}   biggest single spin ${sim.biggest.toFixed(0)}x`);
   console.log(`  free spins start  1 in ${(baseSpins / sim.triggers).toFixed(1)} spins simulated   (exact: 1 in ${(1 / triggerChance).toFixed(1)})`);
   console.log(`  two scatters, no trigger: 1 in ${(baseSpins / sim.twoScatters).toFixed(1)} spins`);
+  const gaps = math.triggerGaps(sets.base);
+  const at = (x) => sim.gaps[Math.min(sim.gaps.length - 1, Math.floor(x * sim.gaps.length))];
+  console.log(`  started by the dry spell guarantee: ${pct(sim.forced / sim.triggers, 1)} of features   (exact: ${pct(gaps.forced, 1)})`);
+  console.log('  gap between features, in paid spins (simulated / exact):');
+  for (const x of [0.05, 0.1, 0.25, 0.5, 0.75, 0.9, 0.95, 0.99]) {
+    console.log(`    ${`${x * 100}%`.padStart(4)} of gaps are at most ${String(at(x)).padStart(3)} / ${String(gaps.quantile(x)).padStart(3)} spins`);
+  }
+  console.log(`    longest ${sim.gaps[sim.gaps.length - 1]} / ${config.TRIGGER_GUARANTEE.to}`);
 }
 
 if (features) {

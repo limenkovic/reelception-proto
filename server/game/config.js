@@ -30,24 +30,24 @@ const SYMBOLS = {
 
 // Payouts as multiples of the line bet, indexed by count of matching symbols (3, 4, 5).
 const PAYTABLE = {
-  J: { 3: 2, 4: 10, 5: 40 },
-  Q: { 3: 2, 4: 10, 5: 40 },
-  K: { 3: 3, 4: 15, 5: 60 },
-  A: { 3: 3, 4: 15, 5: 60 },
-  BOSS: { 3: 15, 4: 40, 5: 150 },
-  SOLDIER: { 3: 20, 4: 60, 5: 200 },
-  ARCHITECT: { 3: 25, 4: 75, 5: 250 },
-  HACKER: { 3: 25, 4: 100, 5: 400 },
-  AGENT: { 3: 50, 4: 200, 5: 1000 },
-  WILD: { 3: 50, 4: 200, 5: 1000 },
+  J: { 3: 3, 4: 10, 5: 40 },
+  Q: { 3: 3, 4: 10, 5: 40 },
+  K: { 3: 5, 4: 15, 5: 60 },
+  A: { 3: 5, 4: 15, 5: 60 },
+  BOSS: { 3: 10, 4: 30, 5: 120 },
+  SOLDIER: { 3: 12, 4: 40, 5: 160 },
+  ARCHITECT: { 3: 15, 4: 50, 5: 200 },
+  HACKER: { 3: 20, 4: 75, 5: 300 },
+  AGENT: { 3: 30, 4: 150, 5: 750 },
+  WILD: { 3: 30, 4: 150, 5: 750 },
 };
 
 // Multiplier symbols (CASH) are on the free spins reels only. They pay nothing, do not
 // form lines and wilds do not stand in for them. Each one lands with a value drawn
 // from this table ([value, weight]; a higher weight is more likely).
 const MULTIPLIER_VALUES = [
-  [2, 300], [3, 250], [4, 150], [5, 120], [8, 70], [10, 50],
-  [15, 25], [20, 15], [25, 10], [50, 6], [75, 3], [100, 1],
+  [2, 900], [3, 600], [4, 250], [5, 150], [8, 60], [10, 30],
+  [15, 8], [20, 4], [25, 2], [50, 1], [75, 1], [100, 1],
 ];
 
 // Each payline is the row index (0 = top) to read on each of the 5 reels.
@@ -77,6 +77,13 @@ const START_BALANCE = 100000;
 // to. When the free spins reach the cap they pay up to it and end at once.
 const MAX_WIN = 20000;
 
+// Dry spell guarantee in the base game. After each feature a limit is drawn evenly
+// between `from` and `to`; if free spins have not started by themselves when that
+// many paid spins have been played, that spin lands three scatters. The reels carry
+// fewer scatters to make room for it, so the average gap stays the same while very
+// short and very long gaps become rarer.
+const TRIGGER_GUARANTEE = { from: 90, to: 210 };
+
 // Buy bonus: pay `price` bets for a spin that lands three scatters and starts free
 // spins. `guarantee` lists the levels that are certain to be reached: each one is
 // triggered before half of the spins of the level below have been played, unless it
@@ -93,7 +100,7 @@ const FREE_SPINS = {
   awards: {
     1: { 3: 10, 4: 12, 5: 15 }, // base game -> level 1
     2: { 3: 6, 4: 8, 5: 10 }, // level 1 -> level 2
-    3: { 3: 5 }, // level 2 -> level 3: always 5 spins
+    3: { 3: 4 }, // level 2 -> level 3: always 4 spins
   },
   // Retrigger per level: this many scatters (short of a level-up) add spins. `spins`
   // lists what is added to each level's counter, level 1 first; the last entry is the
@@ -148,6 +155,7 @@ module.exports = {
   START_BALANCE,
   FREE_SPINS,
   MAX_WIN,
+  TRIGGER_GUARANTEE,
   BUY_BONUS,
   MODES,
   REEL_SETS,

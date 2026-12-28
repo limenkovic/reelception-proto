@@ -3,7 +3,7 @@
 const config = require('./config');
 const engine = require('./engine');
 
-const { FREE_SPINS, MAX_WIN, WILD, MULTIPLIER, MULTIPLIER_VALUES, PAYLINES } = config;
+const { FREE_SPINS, TRIGGER_GUARANTEE, MAX_WIN, WILD, MULTIPLIER, MULTIPLIER_VALUES, PAYLINES } = config;
 
 // Free spins state is null in the base game, otherwise:
 //
@@ -34,6 +34,12 @@ function spinsFor(level, scatterCount) {
   if (!awards) return 0;
   const most = Math.max(...Object.keys(awards).map(Number));
   return awards[Math.min(scatterCount, most)] || 0;
+}
+
+// Base game: the paid spin, counted from the last feature, on which free spins are
+// forced if they have not started by themselves.
+function drawTriggerLimit(rng = engine.defaultRng) {
+  return TRIGGER_GUARANTEE.from + rng(TRIGGER_GUARANTEE.to - TRIGGER_GUARANTEE.from + 1);
 }
 
 // What the feature can still pay before the round reaches the win cap.
@@ -206,4 +212,4 @@ function afterFreeSpin(state, scatterCount, win) {
   return { freeSpins: next, feature };
 }
 
-module.exports = { currentLevel, spinsFor, roomUnderCap, forceScatters, afterBaseSpin, afterFreeSpin, drawMultiplier, playFreeSpin };
+module.exports = { currentLevel, spinsFor, drawTriggerLimit, roomUnderCap, forceScatters, afterBaseSpin, afterFreeSpin, drawMultiplier, playFreeSpin };

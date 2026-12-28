@@ -15,50 +15,51 @@
 
 // Base game. No multiplier symbols.
 const base = [
-  // Reel 1 (48 symbols)
+  // Reel 1 (49 symbols)
   [
-    'Q', 'A', 'WILD', 'A', 'Q', 'AGENT', 'Q', 'J',
-    'ARCHITECT', 'SOLDIER', 'WILD', 'K', 'BOSS', 'J', 'Q', 'J',
-    'BONUS', 'HACKER', 'K', 'A', 'K', 'K', 'J', 'WILD',
-    'K', 'J', 'BOSS', 'K', 'Q', 'Q', 'BOSS', 'J',
-    'HACKER', 'Q', 'A', 'J', 'K', 'A', 'A', 'J',
-    'BONUS', 'Q', 'K', 'J', 'WILD', 'A', 'ARCHITECT', 'SOLDIER',
+    'BOSS', 'BONUS', 'A', 'K', 'J', 'J', 'Q', 'AGENT',
+    'Q', 'Q', 'J', 'K', 'WILD', 'K', 'Q', 'WILD',
+    'Q', 'SOLDIER', 'HACKER', 'K', 'A', 'A', 'J', 'ARCHITECT',
+    'A', 'BONUS', 'K', 'BOSS', 'BOSS', 'K', 'Q', 'Q',
+    'J', 'J', 'K', 'HACKER', 'WILD', 'J', 'K', 'A',
+    'A', 'J', 'Q', 'Q', 'J', 'WILD', 'A', 'ARCHITECT',
+    'SOLDIER',
   ],
-  // Reel 2 (48 symbols)
+  // Reel 2 (47 symbols)
   [
-    'J', 'J', 'WILD', 'SOLDIER', 'BONUS', 'BOSS', 'J', 'A',
-    'K', 'ARCHITECT', 'K', 'A', 'J', 'K', 'A', 'WILD',
-    'J', 'A', 'J', 'Q', 'A', 'HACKER', 'Q', 'J',
-    'K', 'J', 'J', 'Q', 'WILD', 'K', 'K', 'Q',
-    'ARCHITECT', 'Q', 'Q', 'AGENT', 'J', 'K', 'SOLDIER', 'A',
-    'K', 'Q', 'HACKER', 'A', 'WILD', 'BOSS', 'BOSS', 'Q',
+    'J', 'WILD', 'Q', 'K', 'Q', 'K', 'K', 'SOLDIER',
+    'Q', 'J', 'J', 'A', 'J', 'A', 'BOSS', 'A',
+    'J', 'WILD', 'A', 'A', 'Q', 'J', 'K', 'J',
+    'J', 'J', 'HACKER', 'SOLDIER', 'ARCHITECT', 'HACKER', 'K', 'Q',
+    'Q', 'A', 'J', 'K', 'BOSS', 'K', 'K', 'Q',
+    'ARCHITECT', 'A', 'AGENT', 'WILD', 'BONUS', 'BOSS', 'Q',
   ],
-  // Reel 3 (48 symbols)
+  // Reel 3 (47 symbols)
   [
     'J', 'Q', 'K', 'J', 'K', 'ARCHITECT', 'Q', 'A',
     'J', 'ARCHITECT', 'WILD', 'K', 'J', 'Q', 'J', 'Q',
-    'BONUS', 'Q', 'WILD', 'K', 'K', 'K', 'K', 'J',
-    'BOSS', 'Q', 'AGENT', 'HACKER', 'BOSS', 'WILD', 'A', 'A',
-    'Q', 'Q', 'K', 'BOSS', 'A', 'J', 'SOLDIER', 'WILD',
-    'BONUS', 'A', 'A', 'J', 'A', 'J', 'SOLDIER', 'HACKER',
+    'Q', 'WILD', 'K', 'K', 'K', 'K', 'J', 'BOSS',
+    'Q', 'AGENT', 'HACKER', 'BOSS', 'WILD', 'A', 'A', 'Q',
+    'BONUS', 'Q', 'K', 'BOSS', 'A', 'J', 'SOLDIER', 'WILD',
+    'A', 'A', 'J', 'A', 'J', 'SOLDIER', 'HACKER',
   ],
-  // Reel 4 (45 symbols)
+  // Reel 4 (46 symbols)
   [
-    'BOSS', 'Q', 'SOLDIER', 'SOLDIER', 'J', 'K', 'A', 'K',
-    'J', 'ARCHITECT', 'J', 'A', 'J', 'A', 'Q', 'Q',
-    'Q', 'A', 'A', 'AGENT', 'J', 'Q', 'BOSS', 'J',
-    'J', 'BONUS', 'K', 'J', 'K', 'HACKER', 'J', 'A',
-    'HACKER', 'K', 'J', 'BOSS', 'ARCHITECT', 'Q', 'A', 'Q',
-    'K', 'Q', 'K', 'K', 'WILD',
+    'J', 'SOLDIER', 'J', 'J', 'K', 'BOSS', 'A', 'Q',
+    'K', 'J', 'WILD', 'BOSS', 'K', 'J', 'A', 'Q',
+    'Q', 'HACKER', 'ARCHITECT', 'A', 'K', 'A', 'Q', 'SOLDIER',
+    'J', 'BONUS', 'J', 'HACKER', 'J', 'A', 'Q', 'J',
+    'A', 'AGENT', 'K', 'J', 'BOSS', 'ARCHITECT', 'Q', 'A',
+    'Q', 'K', 'Q', 'K', 'K', 'WILD',
   ],
   // Reel 5 (45 symbols)
   [
-    'BOSS', 'K', 'SOLDIER', 'K', 'Q', 'A', 'J', 'A',
-    'K', 'HACKER', 'J', 'Q', 'J', 'BOSS', 'A', 'Q',
-    'ARCHITECT', 'J', 'Q', 'BONUS', 'J', 'ARCHITECT', 'A', 'K',
-    'Q', 'Q', 'BOSS', 'Q', 'SOLDIER', 'K', 'J', 'K',
-    'A', 'A', 'J', 'J', 'WILD', 'A', 'K', 'AGENT',
-    'HACKER', 'BONUS', 'J', 'Q', 'K',
+    'A', 'ARCHITECT', 'Q', 'A', 'K', 'J', 'BONUS', 'J',
+    'Q', 'J', 'K', 'A', 'J', 'AGENT', 'ARCHITECT', 'SOLDIER',
+    'Q', 'Q', 'BOSS', 'HACKER', 'A', 'J', 'SOLDIER', 'A',
+    'K', 'WILD', 'Q', 'BOSS', 'Q', 'K', 'K', 'J',
+    'K', 'A', 'BOSS', 'J', 'J', 'WILD', 'A', 'K',
+    'Q', 'HACKER', 'J', 'Q', 'K',
   ],
 ];
 
@@ -66,66 +67,66 @@ const base = [
 const fs1 = [
   // Reel 1 (49 symbols)
   [
-    'K', 'BONUS', 'BOSS', 'Q', 'J', 'J', 'K', 'J',
-    'J', 'Q', 'Q', 'A', 'Q', 'BONUS', 'Q', 'Q',
-    'J', 'J', 'J', 'Q', 'Q', 'ARCHITECT', 'Q', 'A',
-    'J', 'BONUS', 'Q', 'Q', 'K', 'J', 'J', 'K',
-    'J', 'J', 'Q', 'Q', 'J', 'BONUS', 'SOLDIER', 'J',
-    'J', 'J', 'Q', 'Q', 'HACKER', 'J', 'Q', 'J',
-    'AGENT',
+    'Q', 'BONUS', 'BOSS', 'SOLDIER', 'A', 'J', 'J', 'J',
+    'Q', 'AGENT', 'Q', 'J', 'J', 'Q', 'Q', 'Q',
+    'K', 'BONUS', 'J', 'J', 'Q', 'J', 'HACKER', 'Q',
+    'Q', 'K', 'Q', 'Q', 'K', 'J', 'J', 'K',
+    'J', 'BONUS', 'J', 'Q', 'Q', 'J', 'ARCHITECT', 'J',
+    'A', 'J', 'Q', 'Q', 'J', 'J', 'Q', 'J',
+    'WILD',
   ],
-  // Reel 2 (49 symbols)
+  // Reel 2 (50 symbols)
   [
-    'Q', 'J', 'J', 'HACKER', 'J', 'J', 'J', 'K',
-    'BONUS', 'Q', 'J', 'WILD', 'K', 'K', 'K', 'Q',
-    'Q', 'J', 'Q', 'BOSS', 'Q', 'J', 'J', 'J',
-    'BONUS', 'J', 'A', 'Q', 'J', 'SOLDIER', 'J', 'Q',
-    'J', 'Q', 'Q', 'J', 'Q', 'ARCHITECT', 'J', 'J',
-    'BONUS', 'AGENT', 'Q', 'Q', 'Q', 'J', 'Q', 'A',
-    'Q',
+    'J', 'K', 'WILD', 'ARCHITECT', 'J', 'BONUS', 'K', 'J',
+    'AGENT', 'A', 'J', 'J', 'J', 'Q', 'HACKER', 'K',
+    'SOLDIER', 'Q', 'J', 'K', 'Q', 'BONUS', 'Q', 'J',
+    'J', 'Q', 'J', 'BOSS', 'Q', 'J', 'Q', 'J',
+    'Q', 'J', 'Q', 'Q', 'J', 'BONUS', 'Q', 'J',
+    'J', 'J', 'WILD', 'Q', 'Q', 'Q', 'J', 'Q',
+    'A', 'Q',
   ],
   // Reel 3 (50 symbols)
   [
-    'Q', 'J', 'J', 'BONUS', 'J', 'Q', 'Q', 'J',
-    'Q', 'Q', 'Q', 'Q', 'J', 'WILD', 'Q', 'BONUS',
-    'J', 'K', 'AGENT', 'J', 'J', 'J', 'Q', 'Q',
-    'K', 'J', 'J', 'BONUS', 'Q', 'Q', 'HACKER', 'Q',
-    'J', 'J', 'K', 'A', 'SOLDIER', 'Q', 'J', 'BONUS',
-    'J', 'J', 'A', 'Q', 'K', 'Q', 'J', 'J',
-    'ARCHITECT', 'BOSS',
+    'J', 'Q', 'Q', 'J', 'K', 'Q', 'J', 'Q',
+    'WILD', 'K', 'Q', 'BONUS', 'Q', 'J', 'WILD', 'Q',
+    'J', 'K', 'Q', 'J', 'Q', 'J', 'Q', 'Q',
+    'J', 'J', 'J', 'BONUS', 'BOSS', 'Q', 'AGENT', 'J',
+    'J', 'J', 'J', 'A', 'ARCHITECT', 'Q', 'J', 'A',
+    'J', 'Q', 'Q', 'BONUS', 'K', 'Q', 'J', 'J',
+    'HACKER', 'SOLDIER',
   ],
   // Reel 4 (49 symbols)
   [
-    'AGENT', 'AGENT', 'SOLDIER', 'ARCHITECT', 'ARCHITECT', 'BONUS', 'K', 'HACKER',
-    'Q', 'Q', 'BOSS', 'BOSS', 'A', 'J', 'SOLDIER', 'AGENT',
-    'SOLDIER', 'A', 'K', 'BOSS', 'BOSS', 'BONUS', 'J', 'J',
-    'HACKER', 'Q', 'A', 'K', 'Q', 'J', 'ARCHITECT', 'A',
-    'K', 'K', 'ARCHITECT', 'SOLDIER', 'HACKER', 'BONUS', 'J', 'HACKER',
-    'A', 'J', 'A', 'Q', 'Q', 'BOSS', 'SOLDIER', 'CASH',
-    'K',
+    'AGENT', 'WILD', 'A', 'SOLDIER', 'BOSS', 'BONUS', 'J', 'SOLDIER',
+    'J', 'J', 'K', 'K', 'Q', 'J', 'A', 'HACKER',
+    'A', 'Q', 'Q', 'K', 'K', 'BONUS', 'J', 'J',
+    'ARCHITECT', 'J', 'Q', 'Q', 'J', 'J', 'BOSS', 'Q',
+    'Q', 'Q', 'BOSS', 'A', 'HACKER', 'BONUS', 'J', 'ARCHITECT',
+    'Q', 'J', 'Q', 'J', 'J', 'K', 'A', 'CASH',
+    'Q',
   ],
-  // Reel 5 (51 symbols)
+  // Reel 5 (49 symbols)
   [
-    'CASH', 'Q', 'AGENT', 'Q', 'ARCHITECT', 'A', 'J', 'J',
-    'HACKER', 'BONUS', 'HACKER', 'BOSS', 'SOLDIER', 'AGENT', 'SOLDIER', 'K',
-    'K', 'J', 'BOSS', 'SOLDIER', 'J', 'BONUS', 'A', 'HACKER',
-    'HACKER', 'J', 'SOLDIER', 'Q', 'Q', 'K', 'ARCHITECT', 'K',
-    'Q', 'BONUS', 'ARCHITECT', 'BOSS', 'A', 'BOSS', 'Q', 'A',
-    'AGENT', 'K', 'SOLDIER', 'J', 'K', 'BONUS', 'A', 'ARCHITECT',
-    'A', 'BOSS', 'K',
+    'J', 'A', 'BOSS', 'J', 'J', 'J', 'K', 'Q',
+    'J', 'K', 'A', 'A', 'BONUS', 'BOSS', 'Q', 'J',
+    'K', 'Q', 'J', 'Q', 'SOLDIER', 'WILD', 'J', 'Q',
+    'A', 'J', 'ARCHITECT', 'SOLDIER', 'BONUS', 'HACKER', 'J', 'Q',
+    'HACKER', 'Q', 'AGENT', 'J', 'CASH', 'ARCHITECT', 'Q', 'Q',
+    'A', 'J', 'J', 'Q', 'BOSS', 'BONUS', 'K', 'K',
+    'Q',
   ],
 ];
 
 // Free spins level 2. Scatters (BONUS) only on reels 1, 3 and 5.
 const fs2 = [
-  // Reel 1 (47 symbols)
+  // Reel 1 (48 symbols)
   [
-    'Q', 'K', 'J', 'BONUS', 'Q', 'K', 'CASH', 'K',
+    'Q', 'K', 'BONUS', 'J', 'Q', 'K', 'CASH', 'K',
     'A', 'K', 'J', 'K', 'Q', 'Q', 'BOSS', 'J',
-    'ARCHITECT', 'SOLDIER', 'ARCHITECT', 'A', 'Q', 'CASH', 'J', 'AGENT',
-    'A', 'A', 'BOSS', 'BONUS', 'Q', 'J', 'J', 'J',
-    'K', 'J', 'J', 'A', 'CASH', 'Q', 'Q', 'HACKER',
-    'Q', 'SOLDIER', 'K', 'J', 'J', 'Q', 'A',
+    'ARCHITECT', 'SOLDIER', 'BONUS', 'ARCHITECT', 'A', 'Q', 'CASH', 'J',
+    'AGENT', 'A', 'A', 'BOSS', 'Q', 'J', 'J', 'J',
+    'K', 'J', 'BONUS', 'J', 'A', 'Q', 'CASH', 'Q',
+    'HACKER', 'Q', 'SOLDIER', 'K', 'J', 'J', 'Q', 'A',
   ],
   // Reel 2 (45 symbols)
   [
@@ -136,14 +137,15 @@ const fs2 = [
     'J', 'J', 'Q', 'SOLDIER', 'K', 'Q', 'J', 'AGENT',
     'A', 'J', 'J', 'HACKER', 'K',
   ],
-  // Reel 3 (48 symbols)
+  // Reel 3 (49 symbols)
   [
     'CASH', 'Q', 'A', 'K', 'K', 'J', 'SOLDIER', 'K',
-    'J', 'Q', 'Q', 'Q', 'J', 'BOSS', 'Q', 'K',
-    'CASH', 'AGENT', 'A', 'K', 'WILD', 'Q', 'BONUS', 'A',
-    'J', 'Q', 'A', 'J', 'ARCHITECT', 'SOLDIER', 'HACKER', 'J',
-    'CASH', 'J', 'ARCHITECT', 'Q', 'J', 'A', 'K', 'J',
-    'K', 'Q', 'Q', 'J', 'A', 'BONUS', 'J', 'BOSS',
+    'J', 'Q', 'Q', 'Q', 'J', 'BOSS', 'BONUS', 'Q',
+    'CASH', 'K', 'AGENT', 'A', 'K', 'WILD', 'Q', 'A',
+    'J', 'Q', 'A', 'J', 'ARCHITECT', 'SOLDIER', 'BONUS', 'HACKER',
+    'CASH', 'J', 'J', 'ARCHITECT', 'Q', 'J', 'A', 'K',
+    'J', 'K', 'Q', 'Q', 'J', 'A', 'BONUS', 'J',
+    'BOSS',
   ],
   // Reel 4 (48 symbols)
   [
@@ -154,15 +156,15 @@ const fs2 = [
     'Q', 'A', 'K', 'HACKER', 'BOSS', 'A', 'CASH', 'A',
     'HACKER', 'ARCHITECT', 'J', 'AGENT', 'BOSS', 'Q', 'J', 'J',
   ],
-  // Reel 5 (51 symbols)
+  // Reel 5 (52 symbols)
   [
     'Q', 'BOSS', 'Q', 'ARCHITECT', 'CASH', 'K', 'K', 'HACKER',
-    'K', 'Q', 'K', 'A', 'J', 'SOLDIER', 'SOLDIER', 'ARCHITECT',
-    'CASH', 'BONUS', 'BOSS', 'BOSS', 'A', 'A', 'J', 'ARCHITECT',
-    'SOLDIER', 'J', 'SOLDIER', 'K', 'CASH', 'AGENT', 'Q', 'AGENT',
-    'A', 'ARCHITECT', 'HACKER', 'A', 'SOLDIER', 'HACKER', 'J', 'AGENT',
-    'CASH', 'J', 'BONUS', 'A', 'Q', 'BOSS', 'BOSS', 'Q',
-    'HACKER', 'K', 'J',
+    'K', 'Q', 'K', 'BONUS', 'A', 'J', 'SOLDIER', 'SOLDIER',
+    'ARCHITECT', 'CASH', 'BOSS', 'BOSS', 'A', 'A', 'J', 'ARCHITECT',
+    'SOLDIER', 'J', 'SOLDIER', 'K', 'BONUS', 'AGENT', 'CASH', 'Q',
+    'AGENT', 'A', 'ARCHITECT', 'HACKER', 'A', 'SOLDIER', 'HACKER', 'J',
+    'AGENT', 'J', 'A', 'CASH', 'Q', 'BOSS', 'BONUS', 'BOSS',
+    'Q', 'HACKER', 'K', 'J',
   ],
 ];
 

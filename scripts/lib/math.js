@@ -54,12 +54,57 @@ function scatterCountChances(strips) {
   return dist;
 }
 
-// Base game: chance per spin of each trigger size, { scatterCount: chance }.
-function triggerChances(baseStrips) {
+// Base game, from the reels alone: chance per spin of each trigger size,
+// { scatterCount: chance }.
+function naturalTriggerChances(baseStrips) {
   const dist = scatterCountChances(baseStrips);
   const least = Math.min(...Object.keys(FREE_SPINS.awards[1]).map(Number));
   const out = {};
   for (let k = least; k < dist.length; k++) out[k] = dist[k];
+  return out;
+}
+
+// Gaps between features in the base game, in paid spins, with the dry spell guarantee
+// (config.TRIGGER_GUARANTEE) on top of the reels. Exact.
+//   mean      average gap
+//   forced    share of features started by the guarantee
+//   sizes     { scatterCount: share of features }; a forced one has the least count
+//   within(n) share of gaps of n spins or fewer
+//   quantile(x) the gap that a share x of gaps do not exceed
+function triggerGaps(baseStrips) {
+  const natural = naturalTriggerChances(baseStrips);
+  const p = Object.values(natural).reduce((a, b) => a + b, 0);
+  const { from, to } = config.TRIGGER_GUARANTEE;
+  const cdf = [0];
+  let alive = 1;
+  let mean = 0;
+  let forced = 0;
+  for (let n = 1; n <= to; n++) {
+    const limitNow = n < from ? 0 : 1 / (to - n + 1); // chance the limit is n, given it is at least n
+    const byReels = alive * p;
+    const byLimit = alive * (1 - p) * limitNow;
+    mean += n * (byReels + byLimit);
+    forced += byLimit;
+    cdf[n] = cdf[n - 1] + byReels + byLimit;
+    alive *= (1 - p) * (1 - limitNow);
+  }
+  const least = Math.min(...Object.keys(natural).map(Number));
+  const sizes = {};
+  for (const [k, chance] of Object.entries(natural)) sizes[k] = ((1 - forced) * chance) / p;
+  sizes[least] += forced;
+  return {
+    mean, forced, sizes,
+    within: (n) => cdf[Math.min(Math.max(Math.floor(n), 0), to)],
+    quantile: (x) => cdf.findIndex((v) => v >= x - 1e-12),
+  };
+}
+
+// Base game: chance per spin of a feature of each trigger size, { scatterCount: chance },
+// reels and dry spell guarantee together. The values add up to 1 / average gap.
+function triggerChances(baseStrips) {
+  const gaps = triggerGaps(baseStrips);
+  const out = {};
+  for (const [k, share] of Object.entries(gaps.sizes)) out[k] = share / gaps.mean;
   return out;
 }
 
@@ -137,9 +182,22 @@ function simulateBase(spins, seed = 1) {
   const rng = seededRng(seed);
   const bet = PAYLINES.length * 10;
   const least = Math.min(...Object.keys(FREE_SPINS.awards[1]).map(Number));
-  const out = { spins, win: 0, winSq: 0, hits: 0, triggers: 0, twoScatters: 0, biggest: 0 };
+  const out = { spins, win: 0, winSq: 0, hits: 0, triggers: 0, forced: 0, twoScatters: 0, biggest: 0, gaps: [] };
+  let since = 0;
+  let limit = freeSpins.drawTriggerLimit(rng);
   for (let i = 0; i < spins; i++) {
     const round = engine.playRound(bet, rng, config.REEL_SETS.base);
+    // Dry spell guarantee, as the server applies it.
+    since++;
+    if (round.scatters.count < least && since >= limit) {
+      out.forced++;
+      round.scatters.count = least;
+    }
+    if (round.scatters.count >= least) {
+      out.gaps.push(since);
+      since = 0;
+      limit = freeSpins.drawTriggerLimit(rng);
+    }
     const win = round.totalWin / bet;
     out.win += win;
     out.winSq += win * win;
@@ -148,6 +206,7 @@ function simulateBase(spins, seed = 1) {
     if (round.scatters.count >= least) out.triggers++;
     else if (round.scatters.count === least - 1) out.twoScatters++;
   }
+  out.gaps.sort((a, b) => a - b);
   out.average = out.win / spins;
   out.stderr = Math.sqrt((out.winSq / spins - out.average ** 2) / spins);
   return out;
@@ -171,6 +230,9 @@ function simulateFeatures(features, seed = 1) {
   // Features by size of win, in bets: [from, count].
   out.bands = [0, 1, 5, 10, 20, 50, 100, 500, 1000, 5000].map((from) => [from, 0]);
   for (const l of levels) out.perLevel[l] = { spins: 0, win: 0, cash: 0, wildsLanded: 0, hits: 0 };
+  // Features by the highest level they reached: how many, their win, how many paid under 5 bets.
+  out.byTop = {};
+  for (const l of levels) out.byTop[l] = { features: 0, win: 0, small: 0 };
   for (let i = 0; i < features; i++) {
     let state = freeSpins.afterBaseSpin(pickSize(), bet).freeSpins;
     let top = 1;
@@ -198,6 +260,9 @@ function simulateFeatures(features, seed = 1) {
     out.winSq += win * win;
     if (win > out.biggest) out.biggest = win;
     for (let l = 1; l <= top; l++) out.reached[l]++;
+    out.byTop[top].features++;
+    out.byTop[top].win += win;
+    if (win < 5) out.byTop[top].small++;
   }
   out.average = out.win / features;
   out.stderr = Math.sqrt((out.winSq / features - out.average ** 2) / features);
@@ -205,6 +270,6 @@ function simulateFeatures(features, seed = 1) {
 }
 
 module.exports = {
-  seededRng, expectedInView, chanceInView, scatterCountChances, triggerChances,
+  seededRng, expectedInView, chanceInView, scatterCountChances, naturalTriggerChances, triggerGaps, triggerChances,
   lineReturn, spinHitRate, chanceOfLevel2, simulateBase, simulateFeatures,
 };

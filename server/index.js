@@ -26,9 +26,17 @@ for (const font of ['montserrat', 'manrope']) {
 // server restarts.
 const sessions = new Map();
 
+// A feature has started: count paid spins from zero and draw the next guarantee limit.
+function startNewGap(session) {
+  session.sinceFeature = 0;
+  session.triggerLimit = freeSpins.drawTriggerLimit();
+}
+
 function createSession() {
   const id = crypto.randomUUID();
-  const session = { id, balance: config.START_BALANCE, freeSpins: null };
+  // sinceFeature counts paid spins since the last feature; at triggerLimit the dry
+  // spell guarantee forces one.
+  const session = { id, balance: config.START_BALANCE, freeSpins: null, sinceFeature: 0, triggerLimit: freeSpins.drawTriggerLimit() };
   sessions.set(id, session);
   return session;
 }
@@ -162,6 +170,7 @@ app.post('/api/spin', (req, res) => {
     session.balance += round.totalWin;
     const outcome = freeSpins.afterBaseSpin(round.scatters.count, bet, round.totalWin, option.guarantee);
     session.freeSpins = outcome.freeSpins;
+    startNewGap(session); // a bought feature also starts the count again
     return res.json({
       grid: round.grid,
       wins: round.wins,
@@ -184,10 +193,17 @@ app.post('/api/spin', (req, res) => {
   if (session.balance < bet) return res.status(400).json({ error: 'Insufficient balance' });
   session.balance -= bet;
 
-  const round = engine.playRound(bet, undefined, config.stripsFor(0), tweak);
+  // Dry spell guarantee: this spin lands three scatters if the limit has been reached.
+  session.sinceFeature += 1;
+  const guaranteed = session.sinceFeature >= session.triggerLimit;
+  const round = engine.playRound(bet, undefined, config.stripsFor(0), (grid) => {
+    if (guaranteed && engine.findScatters(grid).count < 3) forcedGrid({ scatters: 3 }, config.stripsFor(0))(grid);
+    if (tweak) tweak(grid);
+  });
   session.balance += round.totalWin;
   const outcome = freeSpins.afterBaseSpin(round.scatters.count, bet, round.totalWin);
   session.freeSpins = outcome.freeSpins;
+  if (outcome.freeSpins) startNewGap(session);
 
   res.json({
     grid: round.grid,
