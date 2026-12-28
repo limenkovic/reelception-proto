@@ -619,6 +619,9 @@ body {
 
 .auto:disabled { opacity: 0.5; cursor: default; }
 
+/* Turbo spins: above the autoplay button, same look. */
+.turbo { top: 84.9%; }
+
 /* Spins played by autoplay so far, next to the button while it is on. */
 .auto-count {
   position: absolute;

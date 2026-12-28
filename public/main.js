@@ -4,6 +4,7 @@
 // from the server.
 
 const SESSION_KEY = 'reelception.sessionId';
+const TURBO_KEY = 'reelception.turbo';
 const MIN_SPIN_MS = 700; // reels keep spinning at least this long
 const REEL_START_GAP_MS = 70; // delay between each reel starting
 const REEL_STOP_GAP_MS = 200; // delay between each reel stopping
@@ -22,6 +23,7 @@ const API_VERSION = 3; // what this page expects from the server (see server/ind
 const SCATTER_SHOW_MS = 1300; // scatters pulse this long before an announcement
 const OVERLAY_MS = 2200; // how long a timed announcement stays up
 const CONTINUE_GUARD_MS = 400; // a "click to continue" dialog ignores input for this long
+const SKIP_GUARD_MS = 200; // a timed dialog ignores input for this long, so one click skips one thing
 const FREE_SPIN_GAP_MS = 600; // pause between automatic free spins
 
 const el = {
@@ -34,6 +36,7 @@ const el = {
   spin: document.getElementById('spin'),
   auto: document.getElementById('auto'),
   autoCount: document.getElementById('auto-count'),
+  turbo: document.getElementById('turbo'),
   buy: document.getElementById('buy'),
   buyPanel: document.getElementById('buy-panel'),
   buyCards: document.getElementById('buy-cards'),
@@ -57,6 +60,7 @@ const el = {
 
 const state = {
   auto: false, // autoplay is on
+  turbo: localStorage.getItem(TURBO_KEY) === '1', // every spin lands as if fast-stopped; anticipation stays
   autoCount: 0, // spins autoplay has started since it was switched on
   autoRunning: false,
   config: null,
@@ -77,6 +81,27 @@ const state = {
 };
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Fast stop of the reels. While a spin's reels are turning `fastStop` is
+// { on, wake }; a click on the spin button (or space) sets `on`, which ends the
+// waits made with spinPause, so every reel lands as soon as the result is in.
+let fastStop = null;
+
+function requestFastStop() {
+  if (!fastStop || fastStop.on) return;
+  fastStop.on = true;
+  for (const wake of fastStop.wake) wake();
+  renderHud();
+}
+
+// A wait during the spin that a fast stop cuts short.
+function spinPause(ms) {
+  return new Promise((resolve) => {
+    if (!fastStop || fastStop.on) return resolve();
+    const timer = setTimeout(resolve, ms);
+    fastStop.wake.push(() => { clearTimeout(timer); resolve(); });
+  });
+}
 
 async function api(path, body) {
   const res = await fetch(path, body === undefined ? undefined : {
@@ -221,12 +246,14 @@ function renderHud() {
   el.auto.disabled = false;
   el.auto.setAttribute('aria-pressed', String(state.auto));
   el.auto.textContent = state.auto ? 'Stop' : 'Auto';
+  el.turbo.setAttribute('aria-pressed', String(state.turbo));
   el.autoCount.hidden = !state.auto;
   el.autoCount.textContent = state.autoCount;
   el.buy.disabled = locked || !state.config.buyBonus;
   el.betDown.disabled = locked || state.betIndex === 0;
   el.betUp.disabled = locked || state.betIndex === state.config.bets.length - 1;
-  el.spin.disabled = locked || state.balance < currentBet();
+  // While the reels turn the spin button is the fast stop button.
+  el.spin.disabled = fastStop ? fastStop.on : locked || state.balance < currentBet();
 }
 
 function createCell(symbol) {
@@ -459,7 +486,8 @@ async function showLine(win, multiplier, first, run) {
 
 // Shows each winning line in turn with its amount, then keeps cycling through them
 // until the next spin. `multiplier` is what the spin's win was multiplied by. The
-// promise resolves once every line has been shown once.
+// promise resolves once every line has been shown once, or at once on a click (fast
+// stop): the lines then keep taking turns on screen while the game moves on.
 function showWins(wins, multiplier = 1) {
   if (wins.length === 0) return Promise.resolve();
   const run = { cancelled: false };
@@ -477,21 +505,23 @@ function showWins(wins, multiplier = 1) {
     // A single line just stays highlighted; several keep taking turns.
     while (!run.cancelled && wins.length > 1) await pass(false);
   });
-  return firstPass;
+  return orSkip(firstPass);
 }
 
 async function showScatters(scatters) {
   clearHighlights();
   el.reels.classList.add('showing-win'); // dims everything that is not a scatter
   for (const [reel, row] of scatters.positions) state.cells[reel][row].classList.add('scatter-hit');
-  await sleep(SCATTER_SHOW_MS);
+  await orSkip(sleep(SCATTER_SHOW_MS));
 }
 
-// Resolves on the next click on the game or press of space / enter.
-function waitForContinue() {
+// Fast stop: resolves when `promise` does, or earlier on a click on the game or a
+// press of space / enter. Clicks on the corner buttons, autoplay and the panels do
+// not count.
+function orSkip(promise) {
   return new Promise((resolve) => {
     const onPointer = (e) => {
-      if (!e.target.closest('.mute, .auto, .info-panel')) done();
+      if (!e.target.closest('.mute, .auto, .info-panel, .buy-panel')) done();
     };
     const onKey = (e) => {
       if (e.code === 'Space' || e.code === 'Enter') done();
@@ -503,7 +533,13 @@ function waitForContinue() {
     }
     el.stage.addEventListener('pointerdown', onPointer);
     document.addEventListener('keydown', onKey);
+    promise.then(done);
   });
+}
+
+// Resolves on the next click on the game or press of space / enter.
+function waitForContinue() {
+  return orSkip(new Promise(() => {}));
 }
 
 // Shows a dialog in the frame of the current mode. Options:
@@ -529,7 +565,9 @@ async function announce(title, text, options = {}) {
     el.overlay.hidden = true;
     return;
   }
-  await sleep(ms);
+  // A timed dialog closes early on a click.
+  await sleep(Math.min(SKIP_GUARD_MS, ms));
+  await orSkip(sleep(ms - SKIP_GUARD_MS));
   el.overlay.hidden = true;
 }
 
@@ -596,7 +634,7 @@ async function anticipate(reel, landedScatters) {
   const first = !el.reels.classList.contains('anticipation');
   el.reels.classList.add('anticipation');
   Sound.setAnticipation(true);
-  await sleep(first ? ANTICIPATION_MS : ANTICIPATION_NEXT_MS);
+  await spinPause(first ? ANTICIPATION_MS : ANTICIPATION_NEXT_MS);
   reel.boost = 1;
   reel.el.classList.remove('anticipating');
 }
@@ -620,14 +658,21 @@ async function playSpin(buy = null) {
     el.win.textContent = money(0);
     state.balance -= buy ? buy.price * currentBet() : currentBet(); // shown immediately; server balance is authoritative
   }
+  fastStop = { on: false, wake: [] };
   renderHud();
 
   Sound.play('reelStart');
   Sound.startSpin();
+  const started = performance.now();
   state.reels.forEach((reel, i) => setTimeout(() => startReel(reel), i * REEL_START_GAP_MS));
 
   try {
-    const [result] = await Promise.all([requestSpin(buy && buy.id), sleep(MIN_SPIN_MS)]);
+    // Turbo: no minimum spin time and no gaps between reels. Reels held back for
+    // anticipation still take their time.
+    const turbo = state.turbo;
+    const [result] = await Promise.all([requestSpin(buy && buy.id), spinPause(turbo ? 0 : MIN_SPIN_MS)]);
+    // After a fast stop: a reel can only be given its result once it has started.
+    await sleep(state.reels.length * REEL_START_GAP_MS - (performance.now() - started));
     // Anticipation: once enough scatters have landed that one more starts free spins
     // or the next level, every reel that can still bring it spins on for a while.
     const need = scattersToAdvance();
@@ -644,14 +689,16 @@ async function playSpin(buy = null) {
         if (symbol === state.config.scatter) landedScatters.push(state.cells[reel.index][row]);
       });
       if (reel.index === state.reels.length - 1) Sound.stopSpin();
-      else await sleep(REEL_STOP_GAP_MS);
+      else if (!turbo) await spinPause(REEL_STOP_GAP_MS);
     }
     endAnticipation(landedScatters);
+    fastStop = null;
     await sleep(REEL_LAND_MS); // let the last reel settle before anything is shown on it
     state.balance = result.balance;
     renderHud();
     return result;
   } catch (err) {
+    fastStop = null;
     Sound.stopSpin();
     endAnticipation([...el.reels.querySelectorAll('.scatter-wait')]);
     for (const reel of state.reels) {
@@ -1012,8 +1059,13 @@ async function init() {
     return;
   }
 
-  el.spin.addEventListener('click', () => spin());
+  el.spin.addEventListener('click', () => (fastStop ? requestFastStop() : spin()));
   el.auto.addEventListener('click', toggleAutoplay);
+  el.turbo.addEventListener('click', () => {
+    state.turbo = !state.turbo;
+    localStorage.setItem(TURBO_KEY, state.turbo ? '1' : '0');
+    renderHud();
+  });
   el.buy.addEventListener('click', openBuyPanel);
   el.info.addEventListener('click', openInfoPanel);
   el.infoClose.addEventListener('click', () => { el.infoPanel.hidden = true; });
@@ -1047,7 +1099,8 @@ async function init() {
   document.addEventListener('keydown', (e) => {
     if (e.code === 'Space' && !e.repeat) {
       e.preventDefault();
-      if (!state.auto) spin();
+      if (fastStop) requestFastStop();
+      else if (!state.auto) spin();
     }
     // Testing aid (server started with --cheats=1). Keys set up the next spin,
     // including the next automatic free spin, and can be combined:
