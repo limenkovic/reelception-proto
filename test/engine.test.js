@@ -8,27 +8,27 @@ const { evaluateLine, evaluateGrid, spinReels, playRound } = require('../server/
 const P = config.PAYTABLE;
 
 test('three of a kind from the left pays', () => {
-  const r = evaluateLine(['BELL', 'BELL', 'BELL', 'CHERRY', 'LEMON']);
-  assert.deepEqual(r, { symbol: 'BELL', count: 3, multiplier: P.BELL[3] });
+  const r = evaluateLine(['BOSS', 'BOSS', 'BOSS', 'J', 'Q']);
+  assert.deepEqual(r, { symbol: 'BOSS', count: 3, multiplier: P.BOSS[3] });
 });
 
 test('two of a kind does not pay', () => {
-  assert.equal(evaluateLine(['BELL', 'BELL', 'CHERRY', 'BELL', 'BELL']).multiplier, 0);
+  assert.equal(evaluateLine(['BOSS', 'BOSS', 'J', 'BOSS', 'BOSS']).multiplier, 0);
 });
 
 test('a match that does not start on reel 1 does not pay', () => {
-  assert.equal(evaluateLine(['LEMON', 'BELL', 'BELL', 'BELL', 'BELL']).multiplier, 0);
+  assert.equal(evaluateLine(['Q', 'BOSS', 'BOSS', 'BOSS', 'BOSS']).multiplier, 0);
 });
 
 test('wild substitutes in the middle and at the start', () => {
-  assert.equal(evaluateLine(['PLUM', 'WILD', 'PLUM', 'PLUM', 'CHERRY']).count, 4);
-  const r = evaluateLine(['WILD', 'SEVEN', 'SEVEN', 'SEVEN', 'SEVEN']);
-  assert.deepEqual(r, { symbol: 'SEVEN', count: 5, multiplier: P.SEVEN[5] });
+  assert.equal(evaluateLine(['K', 'WILD', 'K', 'K', 'J']).count, 4);
+  const r = evaluateLine(['WILD', 'AGENT', 'AGENT', 'AGENT', 'AGENT']);
+  assert.deepEqual(r, { symbol: 'AGENT', count: 5, multiplier: P.AGENT[5] });
 });
 
 test('leading wilds pay as wilds when that is worth more', () => {
-  // 3 wilds (100) beats 4 cherries (15)
-  const r = evaluateLine(['WILD', 'WILD', 'WILD', 'CHERRY', 'LEMON']);
+  const r = evaluateLine(['WILD', 'WILD', 'WILD', 'J', 'Q']);
+  assert.ok(P.WILD[3] > P.J[4]);
   assert.deepEqual(r, { symbol: 'WILD', count: 3, multiplier: P.WILD[3] });
 });
 
@@ -37,17 +37,17 @@ test('five wilds pay the top prize', () => {
 });
 
 test('evaluateGrid pays each winning line and reports positions', () => {
-  // Middle row is all cherries; top and bottom rows have no wins.
+  // Middle row is all jacks; top and bottom rows have no wins.
   const grid = [
-    ['LEMON', 'CHERRY', 'BELL'],
-    ['PLUM', 'CHERRY', 'ORANGE'],
-    ['BELL', 'CHERRY', 'LEMON'],
-    ['ORANGE', 'CHERRY', 'PLUM'],
-    ['SEVEN', 'CHERRY', 'DIAMOND'],
+    ['Q', 'J', 'BOSS'],
+    ['K', 'J', 'A'],
+    ['BOSS', 'J', 'Q'],
+    ['A', 'J', 'K'],
+    ['AGENT', 'J', 'HACKER'],
   ];
   const { wins, totalWin } = evaluateGrid(grid, 2);
   const middle = wins.find((w) => w.line === 0);
-  assert.equal(middle.payout, P.CHERRY[5] * 2);
+  assert.equal(middle.payout, P.J[5] * 2);
   assert.deepEqual(middle.positions, [[0, 1], [1, 1], [2, 1], [3, 1], [4, 1]]);
   assert.equal(totalWin, wins.reduce((sum, w) => sum + w.payout, 0));
 });
@@ -67,5 +67,20 @@ test('playRound returns a full grid and whole-credit wins for every bet', () => 
     assert.equal(round.grid.length, config.REELS);
     assert.ok(round.grid.every((col) => col.length === config.ROWS));
     assert.ok(Number.isInteger(round.totalWin));
+  }
+});
+
+test('every symbol on the reels has a name and a paytable entry', () => {
+  const onReels = new Set(config.REEL_STRIPS.flat());
+  for (const symbol of onReels) {
+    assert.ok(config.SYMBOLS[symbol], symbol);
+    assert.ok(config.PAYTABLE[symbol], symbol);
+  }
+  assert.ok(!onReels.has('BONUS') && !onReels.has('CASH'));
+});
+
+test('every bet splits into a whole number of cents per line', () => {
+  for (const bet of config.BETS) {
+    assert.ok(Number.isInteger(bet / config.PAYLINES.length), String(bet));
   }
 });

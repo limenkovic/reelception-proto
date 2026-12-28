@@ -16,7 +16,6 @@ const el = {
   spin: document.getElementById('spin'),
   betDown: document.getElementById('bet-down'),
   betUp: document.getElementById('bet-up'),
-  paytable: document.getElementById('paytable'),
 };
 
 const state = {
@@ -46,8 +45,27 @@ async function api(path, body) {
   return data;
 }
 
-function glyph(symbol) {
-  return state.config.symbols[symbol].glyph;
+function symbolSrc(symbol) {
+  return `assets/symbols/${symbol.toLowerCase()}.png`;
+}
+
+function setSymbol(cell, symbol) {
+  const img = cell.firstChild;
+  img.src = symbolSrc(symbol);
+  img.alt = state.config.symbols[symbol].name;
+}
+
+// Amounts arrive from the server in cents.
+function money(cents) {
+  return (cents / 100).toFixed(2);
+}
+
+function preloadSymbols() {
+  return Promise.all(Object.keys(state.config.symbols).map((symbol) => new Promise((resolve) => {
+    const img = new Image();
+    img.onload = img.onerror = resolve;
+    img.src = symbolSrc(symbol);
+  })));
 }
 
 function randomSymbol() {
@@ -59,14 +77,15 @@ function currentBet() {
   return state.config.bets[state.betIndex];
 }
 
-function setMessage(text, isError = false) {
-  el.message.textContent = text || '\u00a0';
-  el.message.classList.toggle('error', isError);
+// Only used for errors; wins are shown in the WIN field and on the reels.
+function setMessage(text) {
+  el.message.textContent = text || '';
+  el.message.hidden = !text;
 }
 
 function renderHud() {
-  el.balance.textContent = state.balance.toLocaleString();
-  el.bet.textContent = currentBet().toLocaleString();
+  el.balance.textContent = money(state.balance);
+  el.bet.textContent = money(currentBet());
   el.betDown.disabled = state.spinning || state.betIndex === 0;
   el.betUp.disabled = state.spinning || state.betIndex === state.config.bets.length - 1;
   el.spin.disabled = state.spinning || state.balance < currentBet();
@@ -82,7 +101,8 @@ function buildReels() {
     for (let row = 0; row < state.config.rows; row++) {
       const cell = document.createElement('div');
       cell.className = 'cell';
-      cell.textContent = glyph(randomSymbol());
+      cell.appendChild(document.createElement('img'));
+      setSymbol(cell, randomSymbol());
       reelEl.appendChild(cell);
       column.push(cell);
     }
@@ -91,19 +111,10 @@ function buildReels() {
   }
 }
 
-function buildPaytable() {
-  const rows = Object.entries(state.config.paytable)
-    .sort((a, b) => b[1][5] - a[1][5])
-    .map(([symbol, pays]) =>
-      `<tr><td>${glyph(symbol)} ${state.config.symbols[symbol].name}</td>` +
-      `<td>${pays[3]}</td><td>${pays[4]}</td><td>${pays[5]}</td></tr>`)
-    .join('');
-  el.paytable.innerHTML = `<tr><th>Symbol</th><th>×3</th><th>×4</th><th>×5</th></tr>${rows}`;
-}
-
 function clearWins() {
   clearInterval(state.winTimer);
   state.winTimer = null;
+  el.reels.classList.remove('showing-win');
   for (const column of state.cells) {
     for (const cell of column) cell.classList.remove('win');
   }
@@ -119,6 +130,7 @@ function highlight(win) {
 // Cycles through winning lines until the next spin.
 function showWins(wins) {
   if (wins.length === 0) return;
+  el.reels.classList.add('showing-win');
   let i = 0;
   highlight(wins[0]);
   if (wins.length > 1) {
@@ -133,16 +145,17 @@ function startReelBlur(reel) {
   const reelEl = el.reels.children[reel];
   reelEl.classList.add('spinning');
   return setInterval(() => {
-    for (const cell of state.cells[reel]) cell.textContent = glyph(randomSymbol());
+    for (const cell of state.cells[reel]) setSymbol(cell, randomSymbol());
   }, 70);
 }
 
 function stopReel(reel, timer, column) {
   clearInterval(timer);
-  el.reels.children[reel].classList.remove('spinning');
-  column.forEach((symbol, row) => {
-    state.cells[reel][row].textContent = glyph(symbol);
-  });
+  const reelEl = el.reels.children[reel];
+  reelEl.classList.remove('spinning');
+  column.forEach((symbol, row) => setSymbol(state.cells[reel][row], symbol));
+  reelEl.classList.add('landing');
+  reelEl.addEventListener('animationend', () => reelEl.classList.remove('landing'), { once: true });
 }
 
 async function ensureSession() {
@@ -169,7 +182,7 @@ async function spin() {
   state.spinning = true;
   clearWins();
   setMessage('');
-  el.win.textContent = '0';
+  el.win.textContent = money(0);
   state.balance -= currentBet(); // shown immediately; server balance is authoritative
   renderHud();
 
@@ -184,18 +197,14 @@ async function spin() {
     }
 
     state.balance = result.balance;
-    el.win.textContent = result.totalWin.toLocaleString();
-    if (result.totalWin > 0) {
-      const lines = result.wins.length;
-      setMessage(`Win ${result.totalWin.toLocaleString()} on ${lines} line${lines > 1 ? 's' : ''}!`);
-      showWins(result.wins);
-    }
+    el.win.textContent = money(result.totalWin);
+    showWins(result.wins);
   } catch (err) {
     timers.forEach((timer, reel) => {
       clearInterval(timer);
       el.reels.children[reel].classList.remove('spinning');
     });
-    setMessage(err.message, true);
+    setMessage(err.message);
     // Re-read the real balance, since the optimistic deduction may not have happened.
     await ensureSession().catch(() => {});
   } finally {
@@ -216,12 +225,12 @@ async function init() {
   try {
     state.config = await api('/api/config');
     state.betIndex = Math.max(0, state.config.bets.indexOf(state.config.defaultBet));
-    await ensureSession();
+    await Promise.all([ensureSession(), preloadSymbols()]);
     buildReels();
-    buildPaytable();
+    el.win.textContent = money(0);
     renderHud();
   } catch (err) {
-    setMessage(`Could not start: ${err.message}`, true);
+    setMessage(`Could not start: ${err.message}`);
     return;
   }
 

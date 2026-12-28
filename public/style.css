@@ -1,180 +1,186 @@
+/*
+ * The layout art (assets/base_game.jpg, 1672x941) is the whole screen. Overlays are
+ * placed with percentages of that image, so pixel positions below are noted as
+ * "px in the source art" next to each rule.
+ */
+
 * { box-sizing: border-box; }
+
+html, body { height: 100%; }
 
 body {
   margin: 0;
-  min-height: 100vh;
   display: flex;
+  align-items: center;
   justify-content: center;
-  align-items: flex-start;
-  background: #14121f;
-  color: #f1eefc;
-  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  background: #1a1d14;
+  overflow: hidden;
 }
 
-.game {
-  width: min(720px, 100%);
-  padding: 24px 16px 48px;
+.stage {
+  position: relative;
+  width: min(100vw, calc(100vh * 1672 / 941));
+  aspect-ratio: 1672 / 941;
+  background: url('assets/base_game.jpg') center / 100% 100% no-repeat;
+  container-type: size; /* lets children size text with cqw (1cqw = 1% of stage width) */
+  font-family: 'Montserrat', 'Avenir Next', 'Segoe UI', system-ui, sans-serif;
+  color: #f2ebdb;
+  user-select: none;
 }
 
-h1 {
-  margin: 0 0 16px;
-  text-align: center;
-  font-size: 1.6rem;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: #ffd34d;
-}
-
+/* Reel window: x 343-1328, y 223-742. Tracks follow the divider lines in the art. */
 .reels {
+  position: absolute;
+  left: 20.514%;
+  top: 23.698%;
+  width: 58.971%;
+  height: 55.154%;
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 8px;
-  padding: 12px;
-  background: #221f36;
-  border: 2px solid #3d3860;
-  border-radius: 12px;
+  grid-template-columns: 197.5fr 197fr 198fr 198fr 195.5fr;
 }
 
 .reel {
   display: grid;
-  grid-template-rows: repeat(3, 1fr);
-  gap: 8px;
+  grid-template-rows: 167.5fr 170.5fr 181fr;
+  min-width: 0;
+  min-height: 0;
 }
 
 .cell {
-  aspect-ratio: 1;
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: clamp(1.8rem, 9vw, 4rem);
-  background: #2e2a48;
-  border: 2px solid transparent;
-  border-radius: 8px;
-  user-select: none;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
 }
 
-.reel.spinning .cell {
-  filter: blur(2px);
-  opacity: 0.75;
+.cell img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
 }
 
-.cell.win {
-  border-color: #ffd34d;
-  background: #4a4222;
+/* While a reel spins its symbols are swapped quickly and streak downwards. */
+.reel.spinning .cell img {
+  filter: blur(0.25cqw);
+  animation: streak 0.14s linear infinite;
+}
+
+@keyframes streak {
+  from { transform: translateY(-45%); }
+  to { transform: translateY(45%); }
+}
+
+.reel.landing .cell img {
+  animation: land 0.22s ease-out;
+}
+
+@keyframes land {
+  0% { transform: translateY(-18%); }
+  60% { transform: translateY(5%); }
+  100% { transform: translateY(0); }
+}
+
+/* Win presentation: winning cells get a gold frame, the rest fade back. */
+.reels.showing-win .cell img { opacity: 0.35; transition: opacity 0.15s; }
+
+.reels.showing-win .cell.win img {
+  opacity: 1;
   animation: pulse 0.6s ease-in-out infinite alternate;
+}
+
+.cell.win::after {
+  content: '';
+  position: absolute;
+  inset: 3%;
+  border: 0.3cqw solid #c9a24a;
+  border-radius: 0.5cqw;
+  box-shadow: 0 0 1cqw rgba(201, 162, 74, 0.7), inset 0 0 1cqw rgba(201, 162, 74, 0.45);
+  pointer-events: none;
 }
 
 @keyframes pulse {
   from { transform: scale(1); }
-  to { transform: scale(1.06); }
+  to { transform: scale(1.08); }
 }
 
-.message {
-  min-height: 2.2em;
-  margin: 12px 0;
-  text-align: center;
-  font-size: 1.1rem;
-  font-weight: 600;
-  color: #ffd34d;
-}
-
-.message.error { color: #ff7b7b; }
-
-.panel {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 16px;
-  background: #221f36;
-  border-radius: 12px;
-}
-
-.stat {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 90px;
-}
-
-.label {
-  font-size: 0.75rem;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: #a39dc4;
-}
-
+/* HUD values sit inside the pills drawn in the art (pills span y 846-897). */
 .value {
-  font-size: 1.3rem;
-  font-weight: 700;
+  position: absolute;
+  top: 92.56%; /* y 871 */
+  transform: translate(-50%, -50%);
+  font-size: 2.1cqw;
+  font-weight: 500;
+  letter-spacing: 0.02em;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
-.bet {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
+#bet { left: 28.05%; }     /* x 469 */
+#win { left: 47.49%; }     /* x 794 */
+#balance { left: 67.22%; } /* x 1124 */
 
-button {
-  font: inherit;
-  color: inherit;
-  cursor: pointer;
+/* Invisible hit areas over buttons that are already drawn in the art. */
+.hit {
+  position: absolute;
+  padding: 0;
   border: none;
-  border-radius: 8px;
+  background: transparent;
+  cursor: pointer;
+  transform: translate(-50%, -50%);
 }
 
-button:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
+.hit:disabled { cursor: default; }
+
+.hit:focus-visible {
+  outline: 0.2cqw solid #f2ebdb;
+  outline-offset: 0.2cqw;
 }
 
-.bet button {
-  width: 32px;
-  height: 32px;
-  font-size: 1.2rem;
-  background: #3d3860;
+.bet-btn {
+  top: 92.56%;
+  width: 2.6%;
+  aspect-ratio: 1;
+  border-radius: 28%;
 }
 
+#bet-down { left: 22.22%; } /* x 371.5 */
+#bet-up { left: 33.73%; }   /* x 564 */
+
+.bet-btn:not(:disabled):hover { background: rgba(242, 235, 219, 0.12); }
+.bet-btn:not(:disabled):active { background: rgba(242, 235, 219, 0.25); }
+.bet-btn:disabled { background: rgba(38, 45, 30, 0.6); }
+
+/* Spin button: centre (1390, 838), radius about 80. */
 .spin {
-  padding: 14px 36px;
-  font-size: 1.2rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: #14121f;
-  background: #ffd34d;
+  left: 83.13%;
+  top: 89.05%;
+  width: 9.6%;
+  aspect-ratio: 1;
+  border-radius: 50%;
 }
 
-.spin:not(:disabled):hover { background: #ffe07f; }
+.spin:not(:disabled):hover { background: rgba(255, 255, 255, 0.12); }
+.spin:not(:disabled):active { background: rgba(0, 0, 0, 0.2); }
+.spin:disabled { background: rgba(20, 24, 14, 0.45); }
 
-.paytable {
-  margin-top: 16px;
-  padding: 12px 16px;
-  background: #221f36;
-  border-radius: 12px;
-  color: #c9c4e4;
+.toast {
+  position: absolute;
+  left: 50%;
+  top: 51.3%;
+  transform: translate(-50%, -50%);
+  padding: 1cqw 2cqw;
+  border-radius: 1cqw;
+  background: rgba(38, 45, 30, 0.92);
+  font-size: 1.6cqw;
+  text-align: center;
 }
-
-.paytable summary { cursor: pointer; font-weight: 600; }
-
-.paytable table {
-  width: 100%;
-  margin-top: 12px;
-  border-collapse: collapse;
-  font-variant-numeric: tabular-nums;
-}
-
-.paytable th, .paytable td {
-  padding: 4px 8px;
-  text-align: right;
-}
-
-.paytable th:first-child, .paytable td:first-child { text-align: left; }
-
-.paytable p { font-size: 0.85rem; }
 
 @media (prefers-reduced-motion: reduce) {
-  .cell.win { animation: none; }
+  .reel.spinning .cell img,
+  .reel.landing .cell img,
+  .reels.showing-win .cell.win img { animation: none; }
 }

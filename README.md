@@ -2,7 +2,9 @@
 
 Quick slot game prototype. Node.js (Express) backend, plain JavaScript frontend, no build step.
 
-The default game is a 5x3 slot with 10 paylines, left-to-right line pays and a substituting wild.
+The base game is a 5x3 slot with 10 paylines, left-to-right line pays and a substituting wild.
+The screen is built on the base game layout art, with the reels and HUD values drawn over it.
+No features (bonus, free spins, wheel) are implemented yet.
 
 ## Run
 
@@ -24,6 +26,9 @@ server/index.js         HTTP API and static file hosting
 server/game/config.js   symbols, paytable, reel strips, paylines, bets
 server/game/engine.js   spin and win evaluation
 public/                 frontend (index.html, style.css, main.js)
+public/assets/          background and symbol images, generated from inbox/
+inbox/                  source art as delivered (not in git)
+scripts/build_assets.py cuts the source art into public/assets (needs Python with Pillow)
 scripts/rtp.js          exact RTP calculation
 test/                   engine tests
 ```
@@ -36,7 +41,7 @@ The server decides every outcome. The client only sends the bet and renders the 
 - `POST /api/session` `{ sessionId? }` resumes or creates a session, returns `{ sessionId, balance }`
 - `POST /api/spin` `{ sessionId, bet }` returns `{ grid, wins, totalWin, bet, balance }`
 
-`grid` is indexed `grid[reel][row]`, row 0 at the top.
+`grid` is indexed `grid[reel][row]`, row 0 at the top. All amounts are in cents.
 
 ## Prototype limits
 
