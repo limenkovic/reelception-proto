@@ -1,7 +1,8 @@
 /*
- * The layout art (assets/base_game.jpg, 1672x941) is the whole screen. Overlays are
- * placed with percentages of that image, so pixel positions below are noted as
- * "px in the source art" next to each rule.
+ * The layout art (1672x941) is the whole screen. The base game and the three free
+ * spins levels each have their own art with the same geometry. Overlays are placed
+ * with percentages of that image, so pixel positions below are noted as "px in the
+ * source art" next to each rule.
  */
 
 * { box-sizing: border-box; }
@@ -21,14 +22,114 @@ body {
   position: relative;
   width: min(100vw, calc(100vh * 1672 / 941));
   aspect-ratio: 1672 / 941;
-  background: url('assets/base_game.jpg') center / 100% 100% no-repeat;
+  overflow: hidden;
   container-type: size; /* lets children size text with cqw (1cqw = 1% of stage width) */
   font-family: 'Montserrat', 'Avenir Next', 'Segoe UI', system-ui, sans-serif;
   color: #f2ebdb;
   user-select: none;
 }
 
-/* Reel window: x 343-1328, y 223-742. Tracks follow the divider lines in the art. */
+/* One background per mode, cross-faded when the stage's data-mode changes. */
+.bg {
+  position: absolute;
+  inset: 0;
+  background: center / 100% 100% no-repeat;
+  opacity: 0;
+  transition: opacity 0.9s ease;
+}
+
+.bg[data-for='base'] { background-image: url('assets/base_game.jpg'); }
+.bg[data-for='fs1'] { background-image: url('assets/freespins_lvl1.jpg'); }
+.bg[data-for='fs2'] { background-image: url('assets/freespins_lvl2.jpg'); }
+.bg[data-for='fs3'] { background-image: url('assets/freespins_lvl3.jpg'); }
+
+.stage[data-mode='base'] .bg[data-for='base'],
+.stage[data-mode='fs1'] .bg[data-for='fs1'],
+.stage[data-mode='fs2'] .bg[data-for='fs2'],
+.stage[data-mode='fs3'] .bg[data-for='fs3'] { opacity: 1; }
+
+/* Free spins counters, one per level in play, on the awning above the reels (around y 160). */
+.fs-banner {
+  position: absolute;
+  left: 50%;
+  top: 17%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  gap: 1.1cqw;
+  font-size: 1.7cqw;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  text-shadow: 0 0.1cqw 0.5cqw rgba(0, 0, 0, 0.9);
+}
+
+.fs-banner[hidden] { display: none; }
+
+.fs-banner b {
+  color: #f0c869;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.fs-label {
+  margin-right: 0.6cqw;
+  font-size: 0.75em;
+  opacity: 0.85;
+}
+
+/* Paused levels are dimmed; the level being played is at full strength. */
+.fs-counter { opacity: 0.7; }
+.fs-counter.current { opacity: 1; }
+.fs-sep { opacity: 0.7; }
+
+.fs-banner.bump .current b { animation: bump 0.5s ease-out; }
+
+@keyframes bump {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.5); }
+  100% { transform: scale(1); }
+}
+
+.fs-banner b { display: inline-block; }
+
+/* Persistent multiplier badge, to the left of the reel window. */
+.multiplier {
+  position: absolute;
+  left: 9.6%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.3cqw;
+  padding: 1cqw 1.6cqw;
+  border: 0.15cqw solid #c9a24a;
+  border-radius: 1.2cqw;
+  background: rgba(14, 16, 12, 0.85);
+  box-shadow: 0 0.6cqw 2cqw rgba(0, 0, 0, 0.6);
+}
+
+.multiplier[hidden] { display: none; }
+
+.multiplier-label {
+  font-size: 1.1cqw;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  opacity: 0.8;
+}
+
+.multiplier-value {
+  font-size: 3.6cqw;
+  font-weight: 800;
+  line-height: 1;
+  color: #f0c869;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Reel window: x 343-1328, y 223-742. Five equal reels; the vertical dividers are in
+   the art. Each reel clips a strip of symbols that scrolls as one piece. */
 .reels {
   position: absolute;
   left: 20.514%;
@@ -36,15 +137,28 @@ body {
   width: 58.971%;
   height: 55.154%;
   display: grid;
-  grid-template-columns: 197.5fr 197fr 198fr 198fr 195.5fr;
+  grid-template-columns: repeat(5, 1fr);
 }
 
 .reel {
-  display: grid;
-  grid-template-rows: 167.5fr 170.5fr 181fr;
+  position: relative;
+  overflow: hidden;
   min-width: 0;
-  min-height: 0;
 }
+
+/* Rows + 1 symbols tall: the spare symbol sits just above the window. */
+.strip {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: calc(100% * 4 / 3);
+  display: grid;
+  grid-template-rows: repeat(4, 1fr);
+  will-change: transform;
+}
+
+.reel.spinning .strip { filter: blur(0.18cqw); }
 
 .cell {
   position: relative;
@@ -63,26 +177,73 @@ body {
   pointer-events: none;
 }
 
-/* While a reel spins its symbols are swapped quickly and streak downwards. */
-.reel.spinning .cell img {
-  filter: blur(0.25cqw);
-  animation: streak 0.14s linear infinite;
+/* Value written on a multiplier symbol. */
+.mult {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 3.4cqw;
+  font-weight: 800;
+  line-height: 1;
+  color: #fff3c4;
+  -webkit-text-stroke: 0.14cqw #3a2500;
+  paint-order: stroke fill;
+  text-shadow: 0 0.15cqw 0.5cqw rgba(0, 0, 0, 0.9), 0 0 0.9cqw rgba(0, 0, 0, 0.8);
+  pointer-events: none;
 }
 
-@keyframes streak {
-  from { transform: translateY(-45%); }
-  to { transform: translateY(45%); }
+.mult:empty { display: none; }
+
+/* Wilds locked in place on level 3 get a frame. While the reel spins, a pinned copy
+   (.sticky-pin) covers the position so the wild appears to stay put. */
+.cell.sticky::before,
+.sticky-pin::before {
+  content: '';
+  position: absolute;
+  inset: 2%;
+  border: 0.22cqw solid #58d8e6;
+  border-radius: 0.5cqw;
+  box-shadow: 0 0 0.9cqw rgba(88, 216, 230, 0.75), inset 0 0 1.1cqw rgba(88, 216, 230, 0.4);
+  pointer-events: none;
 }
 
-.reel.landing .cell img {
-  animation: land 0.22s ease-out;
+.sticky-pin {
+  position: absolute;
+  left: 1.5%; /* stays clear of the divider lines between reels */
+  right: 1.5%;
+  height: calc(100% / 3);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  background: var(--cell-bg);
 }
 
-@keyframes land {
-  0% { transform: translateY(-18%); }
-  60% { transform: translateY(5%); }
-  100% { transform: translateY(0); }
+.sticky-pin img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
+
+.reel.spinning .sticky-pin { display: flex; }
+
+/* Colour of an empty reel cell in each layout, used behind a pinned wild. */
+.stage[data-mode='base'] { --cell-bg: #faeddc; }
+.stage[data-mode='fs1'] { --cell-bg: #202c38; }
+.stage[data-mode='fs2'] { --cell-bg: #2e231f; }
+.stage[data-mode='fs3'] { --cell-bg: #362920; }
+
+.cell.sticky-new img { animation: lock 0.5s ease-out; }
+
+@keyframes lock {
+  0% { transform: scale(1.5); }
+  100% { transform: scale(1); }
+}
+
+/* Multiplier symbols counting towards this spin's win. */
+.cell.mult-hit img { opacity: 1 !important; filter: drop-shadow(0 0 1cqw #f0c869); }
+.cell.mult-hit .mult { animation: bump 0.6s ease-out; }
 
 /* Win presentation: winning cells get a gold frame, the rest fade back. */
 .reels.showing-win .cell img { opacity: 0.35; transition: opacity 0.15s; }
@@ -100,6 +261,18 @@ body {
   border-radius: 0.5cqw;
   box-shadow: 0 0 1cqw rgba(201, 162, 74, 0.7), inset 0 0 1cqw rgba(201, 162, 74, 0.45);
   pointer-events: none;
+}
+
+/* Scatters that just triggered something. */
+.cell.scatter-hit img {
+  opacity: 1 !important;
+  animation: scatter 0.45s ease-in-out infinite alternate;
+  filter: drop-shadow(0 0 1cqw #f0c869);
+}
+
+@keyframes scatter {
+  from { transform: scale(1) rotate(-2deg); }
+  to { transform: scale(1.14) rotate(2deg); }
 }
 
 @keyframes pulse {
@@ -167,6 +340,76 @@ body {
 .spin:not(:disabled):active { background: rgba(0, 0, 0, 0.2); }
 .spin:disabled { background: rgba(20, 24, 14, 0.45); }
 
+/* Feature announcements, centred on the reel window. The frame is the dialog art
+   for the current mode (all cut to the same 1480x790 canvas). */
+.overlay {
+  position: absolute;
+  left: 50%;
+  top: 51.3%;
+  transform: translate(-50%, -50%);
+  width: 50%;
+  aspect-ratio: 1480 / 790;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 0 7%;
+  background: center / 100% 100% no-repeat;
+  filter: drop-shadow(0 1cqw 2cqw rgba(0, 0, 0, 0.65));
+  text-align: center;
+  animation: pop 0.3s ease-out;
+}
+
+.stage[data-mode='base'] .overlay { background-image: url('assets/dialog_base.png'); }
+.stage[data-mode='fs1'] .overlay { background-image: url('assets/dialog_fs1.png'); }
+.stage[data-mode='fs2'] .overlay { background-image: url('assets/dialog_fs2.png'); }
+.stage[data-mode='fs3'] .overlay { background-image: url('assets/dialog_fs3.png'); }
+
+.overlay[hidden] { display: none; }
+
+.overlay-title {
+  font-size: 3.6cqw;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #f0c869;
+}
+
+.overlay-text {
+  margin-top: 0.8cqw;
+  font-size: 2cqw;
+  letter-spacing: 0.06em;
+}
+
+.overlay-text:empty { display: none; }
+
+/* Sound on/off, top right corner. */
+.mute {
+  position: absolute;
+  right: 1.2%;
+  top: 2%;
+  width: 3.4%;
+  aspect-ratio: 1;
+  padding: 0;
+  border: 0.12cqw solid rgba(242, 235, 219, 0.7);
+  border-radius: 50%;
+  background: rgba(14, 16, 12, 0.7) center / 58% no-repeat;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23f2ebdb' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M11 5 6 9H3v6h3l5 4z' fill='%23f2ebdb'/%3E%3Cpath d='M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13'/%3E%3C/svg%3E");
+  cursor: pointer;
+}
+
+.mute[aria-pressed='true'] {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23f2ebdb' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M11 5 6 9H3v6h3l5 4z' fill='%23f2ebdb'/%3E%3Cpath d='m16 9 6 6M22 9l-6 6'/%3E%3C/svg%3E");
+  opacity: 0.75;
+}
+
+.mute:hover { background-color: rgba(40, 46, 34, 0.9); }
+
+@keyframes pop {
+  from { transform: translate(-50%, -50%) scale(0.8); opacity: 0; }
+  to { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+}
+
 .toast {
   position: absolute;
   left: 50%;
@@ -180,7 +423,10 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .reel.spinning .cell img,
-  .reel.landing .cell img,
-  .reels.showing-win .cell.win img { animation: none; }
+  .reels.showing-win .cell.win img,
+  .cell.scatter-hit img,
+  .cell.sticky-new img,
+  .cell.mult-hit .mult,
+  .overlay { animation: none; }
+  .bg { transition: none; }
 }

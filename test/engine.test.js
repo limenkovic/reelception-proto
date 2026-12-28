@@ -74,9 +74,30 @@ test('every symbol on the reels has a name and a paytable entry', () => {
   const onReels = new Set(config.REEL_STRIPS.flat());
   for (const symbol of onReels) {
     assert.ok(config.SYMBOLS[symbol], symbol);
-    assert.ok(config.PAYTABLE[symbol], symbol);
+    if (symbol !== config.SCATTER) assert.ok(config.PAYTABLE[symbol], symbol);
   }
-  assert.ok(!onReels.has('BONUS') && !onReels.has('CASH'));
+  assert.ok(!onReels.has(config.MULTIPLIER), 'no multiplier symbols in the base game');
+});
+
+test('multiplier symbols pay nothing, do not form lines and wilds do not stand in for them', () => {
+  assert.equal(evaluateLine(['CASH', 'CASH', 'CASH', 'CASH', 'CASH']).multiplier, 0);
+  assert.equal(evaluateLine(['CASH', 'WILD', 'WILD', 'J', 'J']).multiplier, 0);
+  assert.equal(evaluateLine(['J', 'J', 'CASH', 'J', 'J']).multiplier, 0);
+});
+
+test('scatters pay nothing on a line and wilds do not stand in for them', () => {
+  assert.equal(evaluateLine(['BONUS', 'BONUS', 'BONUS', 'BONUS', 'BONUS']).multiplier, 0);
+  assert.equal(evaluateLine(['BONUS', 'WILD', 'WILD', 'J', 'J']).multiplier, 0);
+});
+
+test('a reel can never show two scatters at once', () => {
+  config.REEL_STRIPS.forEach((strip, reel) => {
+    assert.equal(strip.filter((s) => s === config.SCATTER).length, config.SCATTERS_PER_REEL[reel]);
+    for (let stop = 0; stop < strip.length; stop++) {
+      const window = [0, 1, 2].map((row) => strip[(stop + row) % strip.length]);
+      assert.ok(window.filter((s) => s === config.SCATTER).length <= 1, `reel ${reel} stop ${stop}`);
+    }
+  });
 });
 
 test('every bet splits into a whole number of cents per line', () => {

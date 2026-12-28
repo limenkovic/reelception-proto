@@ -1,6 +1,7 @@
 'use strict';
 
-// Exact RTP for the line game. Every payline reads one position per reel and each
+// Exact RTP of the line pays on a single spin. Free spins are not included; use
+// scripts/simulate.js for the whole game. Every payline reads one position per reel and each
 // stop is equally likely, so the symbols on a line are independent draws from the
 // strip frequencies. Enumerating all symbol combinations gives the exact figure.
 
@@ -37,7 +38,7 @@ function walk(reel, symbols, prob) {
 
 walk(0, [], 1);
 
-console.log(`RTP: ${(rtp * 100).toFixed(2)}%`);
+console.log(`Line pays RTP per spin: ${(rtp * 100).toFixed(2)}%`);
 console.log(`Hit rate per line: ${(hit * 100).toFixed(2)}%`);
 console.log('RTP contribution by win:');
 for (const [key, value] of Object.entries(bySymbol).sort((a, b) => b[1] - a[1])) {

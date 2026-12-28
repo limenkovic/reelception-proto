@@ -7,11 +7,33 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <!-- The stage is the layout art; everything inside is positioned over it in percentages. -->
-  <main class="stage" id="stage">
+  <!-- The stage is the layout art; everything inside is positioned over it in percentages.
+       data-mode picks the background: base, fs1, fs2 or fs3. -->
+  <main class="stage" id="stage" data-mode="base">
+    <div class="bg" data-for="base"></div>
+    <div class="bg" data-for="fs1"></div>
+    <div class="bg" data-for="fs2"></div>
+    <div class="bg" data-for="fs3"></div>
+
+    <!-- One counter per level in play, filled in by main.js. The last one is the current level. -->
+    <div class="fs-banner" id="fs-banner" hidden></div>
+
+    <!-- Persistent multiplier built up on level 2, shown once there is one. -->
+    <div class="multiplier" id="multiplier" hidden>
+      <span class="multiplier-label">Multiplier</span>
+      <span class="multiplier-value" id="multiplier-value"></span>
+    </div>
+
     <div class="reels" id="reels"></div>
 
+    <div class="overlay" id="overlay" hidden>
+      <div class="overlay-title" id="overlay-title"></div>
+      <div class="overlay-text" id="overlay-text"></div>
+    </div>
+
     <div class="toast" id="message" role="status" hidden></div>
+
+    <button class="mute" id="mute" aria-label="Sound on or off" aria-pressed="false"></button>
 
     <button class="hit bet-btn" id="bet-down" aria-label="Lower bet"></button>
     <span class="value" id="bet"></span>
@@ -23,6 +45,8 @@
     <button class="hit spin" id="spin" aria-label="Spin" disabled></button>
   </main>
 
+  <script src="vendor/howler/howler.min.js"></script>
+  <script src="audio.js"></script>
   <script src="main.js"></script>
 </body>
 </html>

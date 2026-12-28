@@ -3,16 +3,16 @@
 const crypto = require('crypto');
 const config = require('./config');
 
-const { REELS, ROWS, WILD, PAYTABLE, PAYLINES, REEL_STRIPS } = config;
+const { REELS, ROWS, WILD, SCATTER, PAYTABLE, PAYLINES, REEL_STRIPS } = config;
 
 const defaultRng = (max) => crypto.randomInt(max);
 
 // Returns grid[reel][row] plus the stop index used on each reel.
-function spinReels(rng = defaultRng) {
+function spinReels(rng = defaultRng, strips = REEL_STRIPS) {
   const stops = [];
   const grid = [];
   for (let reel = 0; reel < REELS; reel++) {
-    const strip = REEL_STRIPS[reel];
+    const strip = strips[reel];
     const stop = rng(strip.length);
     stops.push(stop);
     const column = [];
@@ -72,12 +72,31 @@ function evaluateGrid(grid, lineBet) {
   return { wins, totalWin };
 }
 
-// One full round for a total bet. Does not touch balances; the caller owns the wallet.
-function playRound(totalBet, rng = defaultRng) {
-  const lineBet = totalBet / PAYLINES.length;
-  const { grid, stops } = spinReels(rng);
-  const { wins, totalWin } = evaluateGrid(grid, lineBet);
-  return { grid, stops, wins, totalWin };
+// All [reel, row] positions showing the given symbol.
+function findSymbol(grid, wanted) {
+  const positions = [];
+  grid.forEach((column, reel) => {
+    column.forEach((symbol, row) => {
+      if (symbol === wanted) positions.push([reel, row]);
+    });
+  });
+  return positions;
 }
 
-module.exports = { spinReels, evaluateLine, evaluateGrid, playRound };
+// Scatters count anywhere in the window.
+function findScatters(grid) {
+  const positions = findSymbol(grid, SCATTER);
+  return { count: positions.length, positions };
+}
+
+// One base game spin for a total bet. Does not touch balances or feature state; the
+// caller owns those. `tweak(grid)` may alter the grid before it is evaluated (cheats).
+function playRound(totalBet, rng = defaultRng, strips = REEL_STRIPS, tweak = null) {
+  const lineBet = totalBet / PAYLINES.length;
+  const { grid, stops } = spinReels(rng, strips);
+  if (tweak) tweak(grid);
+  const { wins, totalWin } = evaluateGrid(grid, lineBet);
+  return { grid, stops, wins, totalWin, scatters: findScatters(grid) };
+}
+
+module.exports = { defaultRng, spinReels, evaluateLine, evaluateGrid, findSymbol, findScatters, playRound };

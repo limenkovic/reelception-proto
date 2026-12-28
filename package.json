@@ -8,12 +8,14 @@
     "start": "node server/index.js",
     "dev": "node --watch server/index.js",
     "test": "node --test",
-    "rtp": "node scripts/rtp.js"
+    "rtp": "node scripts/rtp.js",
+    "simulate": "node scripts/simulate.js"
   },
   "engines": {
     "node": ">=20"
   },
   "dependencies": {
-    "express": "^4.21.2"
+    "express": "^4.21.2",
+    "howler": "^2.2.4"
   }
 }
