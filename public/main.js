@@ -9,12 +9,14 @@ const REEL_START_GAP_MS = 70; // delay between each reel starting
 const REEL_STOP_GAP_MS = 200; // delay between each reel stopping
 const REEL_SPEED = 26; // symbols per second while spinning
 const REEL_LAND_MS = 260; // settle animation when a reel stops
-const WIN_CYCLE_MS = 1400; // how long each winning line is shown
+const WIN_CYCLE_MS = 1400; // how long each winning line and its amount are shown
+const WIN_MULT_HOLD_MS = 500; // line win with the multiplier under it, before the count-up
+const WIN_COUNT_MS = 1000; // count-up to the multiplied win, while the multiplier fades
+const WIN_MULT_AFTER_MS = 600; // the multiplied win stays this long
 const SCATTER_SHOW_MS = 1300; // scatters pulse this long before an announcement
-const OVERLAY_MS = 2200; // how long a feature announcement stays up
+const OVERLAY_MS = 2200; // how long a timed announcement stays up
+const CONTINUE_GUARD_MS = 400; // a "click to continue" dialog ignores input for this long
 const FREE_SPIN_GAP_MS = 600; // pause between automatic free spins
-const FREE_SPIN_WIN_MS = 1500; // extra pause after a winning free spin
-const MULTIPLIER_SHOW_MS = 1600; // how long the "win x multiplier" message stays up
 
 const el = {
   stage: document.getElementById('stage'),
@@ -30,6 +32,7 @@ const el = {
   overlay: document.getElementById('overlay'),
   overlayTitle: document.getElementById('overlay-title'),
   overlayText: document.getElementById('overlay-text'),
+  overlayHint: document.getElementById('overlay-hint'),
   multiplier: document.getElementById('multiplier'),
   multiplierValue: document.getElementById('multiplier-value'),
   mute: document.getElementById('mute'),
@@ -49,7 +52,7 @@ const state = {
   sticky: [], // [reel, row] of wilds locked in place
   reels: [], // one object per reel, see createReel
   cells: [], // cells[reel][row] -> element currently showing in that position
-  winTimer: null,
+  winRun: null,
   force: null, // testing aid, only sent when the server allows cheats
 };
 
@@ -73,6 +76,8 @@ async function api(path, body) {
 // J, Q, K and A have a different look on each free spins level (assets/symbols/fs1..3).
 const LOW_SYMBOLS = ['J', 'Q', 'K', 'A'];
 const FREE_SPIN_LEVELS = [1, 2, 3];
+// Portraits in an octagonal frame. They are drawn larger than other symbols, see style.css.
+const CHARACTER_SYMBOLS = ['AGENT', 'HACKER', 'ARCHITECT', 'SOLDIER', 'BOSS'];
 
 // level 0 = base game.
 function symbolSrc(symbol, level = 0) {
@@ -89,6 +94,7 @@ function setSymbol(cell, symbol, value) {
   const img = cell.firstChild;
   cell.dataset.symbol = symbol;
   cell.dataset.value = value || '';
+  cell.classList.toggle('character', CHARACTER_SYMBOLS.includes(symbol));
   img.src = symbolSrc(symbol, currentLevel());
   img.alt = state.config.symbols[symbol].name;
   cell.lastChild.textContent = value ? `x${value}` : '';
@@ -104,11 +110,15 @@ function preloadImages() {
     FREE_SPIN_LEVELS.flatMap((level) => LOW_SYMBOLS.map((symbol) => symbolSrc(symbol, level))),
     ['base_game', 'freespins_lvl1', 'freespins_lvl2', 'freespins_lvl3'].map((n) => `assets/${n}.jpg`),
   );
-  return Promise.all(urls.map((url) => new Promise((resolve) => {
+  // Fonts load only when first used; fetch the dialog ones now so the first dialog
+  // does not appear in a fallback font.
+  const fonts = ['600 1em Montserrat', '800 1em Montserrat', '400 1em Manrope']
+    .map((font) => document.fonts.load(font).catch(() => {}));
+  return Promise.all(fonts.concat(urls.map((url) => new Promise((resolve) => {
     const img = new Image();
     img.onload = img.onerror = resolve;
     img.src = url;
-  })));
+  }))));
 }
 
 // Filler shown while the reels blur. Multiplier symbols only exist in free spins.
@@ -300,6 +310,9 @@ function landReel(reel) {
   reel.offset = 0;
   reel.queue = null;
   reel.el.classList.remove('spinning');
+  // Stay clipped to the window until the bounce is over.
+  reel.el.classList.add('settling');
+  setTimeout(() => reel.el.classList.remove('settling'), REEL_LAND_MS);
   placeStrip(reel);
   reel.strip.animate(
     [
@@ -342,8 +355,9 @@ function haltReel(reel) {
 }
 
 function clearHighlights() {
-  clearInterval(state.winTimer);
-  state.winTimer = null;
+  if (state.winRun) state.winRun.cancelled = true;
+  state.winRun = null;
+  for (const label of el.reels.querySelectorAll('.win-label')) label.remove();
   el.reels.classList.remove('showing-win');
   for (const column of state.cells) {
     for (const cell of column) cell.classList.remove('win', 'scatter-hit', 'mult-hit');
@@ -357,19 +371,86 @@ function highlight(win) {
   for (const [reel, row] of win.positions) state.cells[reel][row].classList.add('win');
 }
 
-// Cycles through winning lines until the next spin.
-function showWins(wins) {
-  if (wins.length === 0) return;
+// Puts a win amount over the middle of a winning line. Returns its parts.
+function createWinLabel(win) {
+  const box = el.reels.getBoundingClientRect();
+  const rects = win.positions.map(([reel, row]) => state.cells[reel][row].getBoundingClientRect());
+  const centreX = rects.reduce((sum, r) => sum + r.left + r.width / 2, 0) / rects.length;
+  const middle = rects[Math.floor((rects.length - 1) / 2)];
+  const label = document.createElement('div');
+  label.className = 'win-label';
+  label.style.left = `${((centreX - box.left) / box.width) * 100}%`;
+  label.style.top = `${((middle.top + middle.height / 2 - box.top) / box.height) * 100}%`;
+  const amount = document.createElement('div');
+  amount.className = 'win-label-amount';
+  const mult = document.createElement('div');
+  mult.className = 'win-label-mult';
+  label.append(amount, mult);
+  el.reels.append(label);
+  return { label, amount, mult };
+}
+
+// Counts the text of an element up from one amount to another.
+function countUp(target, from, to, ms, run) {
+  return new Promise((resolve) => {
+    const started = performance.now();
+    function frame(now) {
+      if (run.cancelled) return resolve();
+      const t = Math.min(1, (now - started) / ms);
+      const eased = 1 - (1 - t) ** 3;
+      target.textContent = money(Math.round(from + (to - from) * eased));
+      if (t < 1) requestAnimationFrame(frame);
+      else resolve();
+    }
+    requestAnimationFrame(frame);
+  });
+}
+
+// Shows one winning line with its amount. With a multiplier, the first time round the
+// line win appears with the multiplier under it, then counts up to the multiplied win
+// while the multiplier fades away.
+async function showLine(win, multiplier, first, run) {
+  highlight(win);
+  const { label, amount, mult } = createWinLabel(win);
+  const final = win.payout * multiplier;
+  if (first && multiplier > 1) {
+    amount.textContent = money(win.payout);
+    mult.textContent = `x${multiplier}`;
+    await sleep(WIN_MULT_HOLD_MS);
+    if (run.cancelled) return;
+    mult.classList.add('fading');
+    await countUp(amount, win.payout, final, WIN_COUNT_MS, run);
+    if (run.cancelled) return;
+    label.classList.add('landed');
+    await sleep(WIN_MULT_AFTER_MS);
+  } else {
+    amount.textContent = money(final);
+    await sleep(WIN_CYCLE_MS);
+  }
+  if (!run.cancelled) label.remove();
+}
+
+// Shows each winning line in turn with its amount, then keeps cycling through them
+// until the next spin. `multiplier` is what the spin's win was multiplied by. The
+// promise resolves once every line has been shown once.
+function showWins(wins, multiplier = 1) {
+  if (wins.length === 0) return Promise.resolve();
+  const run = { cancelled: false };
+  state.winRun = run;
   Sound.play('win');
   el.reels.classList.add('showing-win');
-  let i = 0;
-  highlight(wins[0]);
-  if (wins.length > 1) {
-    state.winTimer = setInterval(() => {
-      i = (i + 1) % wins.length;
-      highlight(wins[i]);
-    }, WIN_CYCLE_MS);
-  }
+  const pass = async (first) => {
+    for (const win of wins) {
+      if (run.cancelled) return;
+      await showLine(win, multiplier, first, run);
+    }
+  };
+  const firstPass = pass(true);
+  firstPass.then(async () => {
+    // A single line just stays highlighted; several keep taking turns.
+    while (!run.cancelled && wins.length > 1) await pass(false);
+  });
+  return firstPass;
 }
 
 async function showScatters(scatters) {
@@ -379,10 +460,47 @@ async function showScatters(scatters) {
   await sleep(SCATTER_SHOW_MS);
 }
 
-async function announce(title, text, ms = OVERLAY_MS) {
+// Resolves on the next click on the game or press of space / enter.
+function waitForContinue() {
+  return new Promise((resolve) => {
+    const onPointer = (e) => {
+      if (e.target !== el.mute) done();
+    };
+    const onKey = (e) => {
+      if (e.code === 'Space' || e.code === 'Enter') done();
+    };
+    function done() {
+      el.stage.removeEventListener('pointerdown', onPointer);
+      document.removeEventListener('keydown', onKey);
+      resolve();
+    }
+    el.stage.addEventListener('pointerdown', onPointer);
+    document.addEventListener('keydown', onKey);
+  });
+}
+
+// Shows a dialog in the frame of the current mode. Options:
+//   ms      how long it stays up (default OVERLAY_MS)
+//   wait    stay up until the player clicks or presses space / enter instead
+//   amount  a win amount or multiplier shown after the text, in the amount style
+async function announce(title, text, options = {}) {
+  const { ms = OVERLAY_MS, wait = false, amount = null } = options;
   el.overlayTitle.textContent = title;
   el.overlayText.textContent = text;
+  if (amount !== null) {
+    const span = document.createElement('span');
+    span.className = 'amount';
+    span.textContent = amount;
+    el.overlayText.append(' ', span);
+  }
+  el.overlayHint.hidden = !wait;
   el.overlay.hidden = false;
+  if (wait) {
+    await sleep(CONTINUE_GUARD_MS);
+    await waitForContinue();
+    el.overlay.hidden = true;
+    return;
+  }
   await sleep(ms);
   el.overlay.hidden = true;
 }
@@ -496,23 +614,18 @@ async function runFreeSpins() {
     renderBonuses();
     for (const [reel, row] of result.newStickyWilds) popCell(state.cells[reel][row], 'sticky-new');
 
-    showWins(result.wins);
     if (result.totalWin > 0 && result.multiplier.applied > 1) {
-      // Show the line win first, then what the multiplier makes of it.
+      // Each line shows its own win counting up to the multiplied amount; the total
+      // in the HUD follows once all lines have been shown.
       el.win.textContent = money(total - result.totalWin + result.baseWin);
-      await sleep(FREE_SPIN_WIN_MS / 2);
       for (const m of result.multipliers) state.cells[m.reel][m.row].classList.add('mult-hit');
+      await showWins(result.wins, result.multiplier.applied);
       el.win.textContent = money(total);
       state.persistent = result.multiplier.persistent;
       renderBonuses();
-      await announce(
-        `x${result.multiplier.applied}`,
-        `${money(result.baseWin)} x ${result.multiplier.applied} = ${money(result.totalWin)}`,
-        MULTIPLIER_SHOW_MS,
-      );
     } else {
       el.win.textContent = money(total);
-      if (result.totalWin > 0) await sleep(FREE_SPIN_WIN_MS);
+      await showWins(result.wins);
     }
 
     if (feature && feature.type === 'retrigger') {
@@ -520,12 +633,12 @@ async function runFreeSpins() {
       state.freeSpins = result.freeSpins;
       renderMode();
       bumpBanner();
-      await announce(`+${feature.awarded} free spins`, '', 1300);
+      await announce(`+${feature.awarded} free spins`, '', { ms: 1300 });
     } else if (feature && feature.type === 'levelUp') {
       await showScatters(result.scatters);
       state.freeSpins = result.freeSpins;
       renderMode();
-      await announce(`Level ${feature.level}`, `+${feature.awarded} free spins`);
+      await announce(`Level ${feature.level}`, `+${feature.awarded} free spins`, { wait: true });
     } else if (feature && feature.type === 'levelDown') {
       // The level ran out: back to the one below, which still has spins left.
       await sleep(FREE_SPIN_GAP_MS);
@@ -537,7 +650,7 @@ async function runFreeSpins() {
       clearHighlights();
       state.freeSpins = null;
       renderMode(); // back to the base game first, so the summary uses its dialog and music
-      await announce('Free spins complete', `Total win ${money(feature.totalWin)}`, 3000);
+      await announce('Free spins complete', 'Total win', { ms: 3000, amount: money(feature.totalWin) });
     } else {
       state.freeSpins = result.freeSpins;
       renderMode();
@@ -553,10 +666,10 @@ async function spin() {
     const result = await playSpin();
     if (!result) return;
     el.win.textContent = money(result.totalWin);
-    showWins(result.wins);
+    const shown = showWins(result.wins);
 
     if (result.feature && result.feature.type === 'trigger') {
-      if (result.totalWin > 0) await sleep(FREE_SPIN_WIN_MS);
+      await shown;
       await showScatters(result.scatters);
       clearHighlights();
       state.freeSpins = result.freeSpins;
@@ -565,7 +678,7 @@ async function spin() {
       el.win.textContent = money(0);
       renderMode(); // switch to level 1 first, so the announcement uses its dialog and music
       renderHud();
-      await announce('Free spins', `${result.feature.awarded} spins`);
+      await announce('Free spins', `${result.feature.awarded} spins`, { wait: true });
       await runFreeSpins();
     }
   } finally {

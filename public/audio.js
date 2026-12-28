@@ -5,7 +5,7 @@
 
 const Sound = (() => {
   const MUTE_KEY = 'reelception.muted';
-  const THEME_VOLUME = 0.35;
+  const THEME_VOLUME = 0.6;
   const THEME_FADE_MS = 1200;
 
   const reportLoadError = (file) => (id, error) => console.warn(`Sound failed to load: ${file}`, error);
@@ -27,8 +27,8 @@ const Sound = (() => {
     new Howl({ src: [`assets/audio/sfx/${file}.ogg`], volume, onloaderror: reportLoadError(`${file}.ogg`), ...options });
 
   const effects = {
-    reelStart: [sfx('reel_start', 0.6)],
-    reelStop: [sfx('reel_stop_1'), sfx('reel_stop_2'), sfx('reel_stop_3')],
+    reelStart: [sfx('reel_start', 0.35)],
+    reelStop: [sfx('reel_stop_1', 0.4), sfx('reel_stop_2', 0.4), sfx('reel_stop_3', 0.4)],
     specialLand: [sfx('special_land', 0.9)],
     win: [sfx('win', 0.8)],
   };

@@ -16,6 +16,9 @@ app.use(express.json());
 app.use(express.static(path.join(__dirname, '..', 'public')));
 // Browser libraries installed through npm are served from /vendor.
 app.use('/vendor/howler', express.static(path.join(__dirname, '..', 'node_modules', 'howler', 'dist')));
+for (const font of ['montserrat', 'manrope']) {
+  app.use(`/vendor/fonts/${font}`, express.static(path.join(__dirname, '..', 'node_modules', '@fontsource', font)));
+}
 
 // Prototype wallet: balances and free spins state live in memory and reset when the
 // server restarts.

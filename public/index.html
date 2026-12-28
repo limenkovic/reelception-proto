@@ -4,6 +4,11 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Reelception</title>
+  <!-- UI fonts, installed through npm: Montserrat 500 / 600 / 800 and Manrope 400. -->
+  <link rel="stylesheet" href="vendor/fonts/montserrat/latin-500.css">
+  <link rel="stylesheet" href="vendor/fonts/montserrat/latin-600.css">
+  <link rel="stylesheet" href="vendor/fonts/montserrat/latin-800.css">
+  <link rel="stylesheet" href="vendor/fonts/manrope/latin-400.css">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -29,6 +34,7 @@
     <div class="overlay" id="overlay" hidden>
       <div class="overlay-title" id="overlay-title"></div>
       <div class="overlay-text" id="overlay-text"></div>
+      <div class="overlay-hint" id="overlay-hint" hidden>Click to continue</div>
     </div>
 
     <div class="toast" id="message" role="status" hidden></div>

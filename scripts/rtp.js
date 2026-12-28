@@ -1,14 +1,21 @@
 'use strict';
 
-// Exact RTP of the line pays on a single spin. Free spins are not included; use
-// scripts/simulate.js for the whole game. Every payline reads one position per reel and each
+// Exact RTP of the line pays on a single spin of one reel set, before any multiplier
+// or sticky wild. Usage: node scripts/rtp.js [base|fs1|fs2|fs3]   (default: base)
+// For the whole game including free spins, use scripts/simulate.js. Every payline reads one position per reel and each
 // stop is equally likely, so the symbols on a line are independent draws from the
 // strip frequencies. Enumerating all symbol combinations gives the exact figure.
 
 const config = require('../server/game/config');
 const { evaluateLine } = require('../server/game/engine');
 
-const reelDists = config.REEL_STRIPS.map((strip) => {
+const mode = process.argv[2] || 'base';
+if (!config.REEL_SETS[mode]) {
+  console.error(`Unknown mode "${mode}". Use one of: ${config.MODES.join(', ')}`);
+  process.exit(1);
+}
+
+const reelDists = config.REEL_SETS[mode].map((strip) => {
   const dist = {};
   for (const s of strip) dist[s] = (dist[s] || 0) + 1 / strip.length;
   return Object.entries(dist);
@@ -38,6 +45,7 @@ function walk(reel, symbols, prob) {
 
 walk(0, [], 1);
 
+console.log(`Reel set: ${mode} (reel lengths ${config.REEL_SETS[mode].map((s) => s.length).join(', ')})`);
 console.log(`Line pays RTP per spin: ${(rtp * 100).toFixed(2)}%`);
 console.log(`Hit rate per line: ${(hit * 100).toFixed(2)}%`);
 console.log('RTP contribution by win:');

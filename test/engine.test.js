@@ -90,14 +90,44 @@ test('scatters pay nothing on a line and wilds do not stand in for them', () => 
   assert.equal(evaluateLine(['BONUS', 'WILD', 'WILD', 'J', 'J']).multiplier, 0);
 });
 
-test('a reel can never show two scatters at once', () => {
-  config.REEL_STRIPS.forEach((strip, reel) => {
-    assert.equal(strip.filter((s) => s === config.SCATTER).length, config.SCATTERS_PER_REEL[reel]);
-    for (let stop = 0; stop < strip.length; stop++) {
-      const window = [0, 1, 2].map((row) => strip[(stop + row) % strip.length]);
-      assert.ok(window.filter((s) => s === config.SCATTER).length <= 1, `reel ${reel} stop ${stop}`);
+test('there is a reel set of five reels for each of the four modes', () => {
+  assert.deepEqual(Object.keys(config.REEL_SETS).sort(), [...config.MODES].sort());
+  for (const mode of config.MODES) {
+    assert.equal(config.REEL_SETS[mode].length, config.REELS, mode);
+    for (const strip of config.REEL_SETS[mode]) assert.ok(strip.length >= config.ROWS, mode);
+  }
+  assert.equal(config.stripsFor(0), config.REEL_SETS.base);
+  assert.equal(config.stripsFor(2), config.REEL_SETS.fs2);
+});
+
+test('the reel sets are separate copies, so tuning one mode cannot change another', () => {
+  for (const a of config.MODES) {
+    for (const b of config.MODES) {
+      if (a === b) continue;
+      config.REEL_SETS[a].forEach((strip, reel) => {
+        assert.notEqual(strip, config.REEL_SETS[b][reel], `${a} and ${b} share reel ${reel + 1}`);
+      });
     }
-  });
+  }
+});
+
+test('reel sets only use known symbols', () => {
+  for (const mode of config.MODES) {
+    for (const symbol of new Set(config.REEL_SETS[mode].flat())) {
+      assert.ok(config.SYMBOLS[symbol], `${mode}: unknown symbol ${symbol}`);
+    }
+  }
+});
+
+test('no reel in any mode can show two scatters at once', () => {
+  for (const mode of config.MODES) {
+    config.REEL_SETS[mode].forEach((strip, reel) => {
+      for (let stop = 0; stop < strip.length; stop++) {
+        const window = [0, 1, 2].map((row) => strip[(stop + row) % strip.length]);
+        assert.ok(window.filter((s) => s === config.SCATTER).length <= 1, `${mode} reel ${reel + 1} stop ${stop}`);
+      }
+    });
+  }
 });
 
 test('every bet splits into a whole number of cents per line', () => {

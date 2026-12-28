@@ -1,5 +1,7 @@
 'use strict';
 
+const REEL_SETS = require('./reelsets');
+
 // Game definition for the default 5x3 slot. Everything the math depends on lives here.
 
 const REELS = 5;
@@ -40,35 +42,9 @@ const PAYTABLE = {
   WILD: { 3: 50, 4: 200, 5: 1000 },
 };
 
-// How many of each symbol sit on a reel strip. Same strip layout on every reel for now.
-// The scatter is added separately, see SCATTERS_PER_REEL.
-const STRIP_COUNTS = {
-  J: 6,
-  Q: 6,
-  K: 5,
-  A: 5,
-  BOSS: 5,
-  SOLDIER: 4,
-  ARCHITECT: 4,
-  HACKER: 3,
-  AGENT: 2,
-  WILD: 3,
-};
-
-// Scatters (BONUS) on each reel's strip. They pay nothing themselves and only count
-// towards free spins. This is the main dial for how often the feature triggers.
-const SCATTERS_PER_REEL = [2, 1, 2, 1, 2];
-
-// Free spins levels that use different scatter placement from the line above.
-// On level 3 the scatter appears only on reels 1, 3 and 5.
-const SCATTERS_PER_REEL_BY_LEVEL = {
-  3: [2, 0, 2, 0, 2],
-};
-
-// Multiplier symbols (CASH) on each reel's strip during free spins. They pay nothing,
-// do not form lines and wilds do not stand in for them. Each one lands with a value
-// drawn from MULTIPLIER_VALUES ([value, weight]; a higher weight is more likely).
-const MULTIPLIERS_PER_REEL = [1, 1, 1, 1, 1];
+// Multiplier symbols (CASH) are on the free spins reels only. They pay nothing, do not
+// form lines and wilds do not stand in for them. Each one lands with a value drawn
+// from this table ([value, weight]; a higher weight is more likely).
 const MULTIPLIER_VALUES = [
   [2, 300], [3, 250], [4, 150], [5, 120], [8, 70], [10, 50],
   [15, 25], [20, 15], [25, 10], [50, 6], [75, 3], [100, 1],
@@ -121,57 +97,20 @@ const FREE_SPINS = {
   },
 };
 
-// Small seeded PRNG, used only to lay out the strips the same way on every boot.
-// Spin outcomes use crypto randomness (see engine.js).
-function mulberry32(seed) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
+// Reel strips live in reelsets.js, one set per game mode.
+const MODES = ['base', 'fs1', 'fs2', 'fs3'];
+
+// Mode name for a free spins level; level 0 or undefined = base game.
+function modeFor(level) {
+  return level ? `fs${level}` : 'base';
 }
 
-// Shuffles the regular symbols, then drops the scatters in evenly spaced so that the
-// 3-row window can never show two of them on one reel.
-function buildStrip(counts, scatters, seed) {
-  const strip = [];
-  for (const [symbol, count] of Object.entries(counts)) {
-    for (let i = 0; i < count; i++) strip.push(symbol);
-  }
-  const rand = mulberry32(seed);
-  for (let i = strip.length - 1; i > 0; i--) {
-    const j = Math.floor(rand() * (i + 1));
-    [strip[i], strip[j]] = [strip[j], strip[i]];
-  }
-  const offset = Math.floor(rand() * strip.length);
-  const spacing = Math.floor(strip.length / Math.max(scatters, 1));
-  for (let i = scatters - 1; i >= 0; i--) {
-    strip.splice((offset % spacing) + i * spacing, 0, SCATTER);
-  }
-  return strip;
-}
-
-const buildStrips = (scatters, multipliers, seed) =>
-  Array.from({ length: REELS }, (_, i) =>
-    buildStrip({ ...STRIP_COUNTS, [MULTIPLIER]: multipliers[i] }, scatters[i], seed + i));
-
-// Base game strips: no multiplier symbols.
-const REEL_STRIPS = buildStrips(SCATTERS_PER_REEL, [0, 0, 0, 0, 0], 1000);
-
-// One set per free spins level.
-const FREE_SPIN_STRIPS = {};
-for (let level = 1; level <= FREE_SPINS.levels; level++) {
-  const scatters = SCATTERS_PER_REEL_BY_LEVEL[level] || SCATTERS_PER_REEL;
-  FREE_SPIN_STRIPS[level] = buildStrips(scatters, MULTIPLIERS_PER_REEL, 2000);
-}
-
-// level 0 or undefined = base game.
 function stripsFor(level) {
-  return FREE_SPIN_STRIPS[level] || REEL_STRIPS;
+  return REEL_SETS[modeFor(level)];
 }
+
+// Base game strips, kept under this name for the code that only deals with the base game.
+const REEL_STRIPS = REEL_SETS.base;
 
 module.exports = {
   REELS,
@@ -181,16 +120,15 @@ module.exports = {
   MULTIPLIER,
   SYMBOLS,
   PAYTABLE,
-  STRIP_COUNTS,
-  SCATTERS_PER_REEL,
-  SCATTERS_PER_REEL_BY_LEVEL,
-  MULTIPLIERS_PER_REEL,
   MULTIPLIER_VALUES,
   PAYLINES,
   BETS,
   DEFAULT_BET,
   START_BALANCE,
   FREE_SPINS,
+  MODES,
+  REEL_SETS,
   REEL_STRIPS,
+  modeFor,
   stripsFor,
 };

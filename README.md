@@ -38,7 +38,23 @@ not form lines, and lands with a value from x2 to x100 written on it.
 The factor for a winning spin is the persistent multiplier plus the multipliers on that
 spin. A sticky wild covers whatever lands under it, including scatters and multipliers.
 
+## Reel sets
+
+`server/game/reelsets.js` holds the reel strips as plain lists, one set of five reels
+for each mode: `base`, `fs1`, `fs2`, `fs3`. They are separate copies, so one mode can
+be tuned without touching the others. `fs1` and `fs2` start out identical; `fs3` has
+scatters on reels 1, 3 and 5 only; `base` has no multiplier symbols. The tests check
+the rules the game relies on (known symbols, never two scatters in view on a reel).
+
 ## Dialogs and sound
+
+- The free spins trigger and each move up a level show a dialog that stays until the
+  player clicks or presses space / enter. The +2 spins message, the return to a lower
+  level and the final summary close by themselves.
+- Typography is the same in every mode: Montserrat 600 for dialog headings, Manrope 400
+  for dialog messages, Montserrat 800 for win amounts and multipliers, Montserrat 500 for
+  other UI text. Only colour and glow change with the theme (see the theme block in
+  `public/style.css`). The fonts are installed through npm and served from `/vendor/fonts`.
 
 - Announcements use the dialog frame of the mode on screen (base game and each free
   spins level have their own).
@@ -65,7 +81,8 @@ Then open http://localhost:3000. Use the Spin button or the space bar.
 
 - `npm run dev` restarts the server on file changes
 - `npm test` runs the engine tests
-- `npm run rtp` prints the exact RTP of the line pays and its breakdown for the current config
+- `npm run rtp` prints the exact RTP of the line pays and its breakdown for the base game reels;
+  add a mode for another reel set, e.g. `node scripts/rtp.js fs2`
 - `npm run simulate` simulates the whole game including free spins (total RTP, trigger rate, levels reached)
 
 To test free spins quickly, start the server with `--cheats=1`:
@@ -86,7 +103,8 @@ Keys then set up the next spin (including the next automatic free spin) and can 
 
 ```
 server/index.js         HTTP API and static file hosting
-server/game/config.js   symbols, paytable, reel strips, paylines, bets
+server/game/config.js   symbols, paytable, paylines, bets, free spins rules
+server/game/reelsets.js reel strips: a separate set for base, fs1, fs2 and fs3
 server/game/engine.js   spin and win evaluation
 server/game/freeSpins.js free spins rules (levels, counters, multipliers, sticky wilds)
 public/                 frontend (index.html, style.css, main.js, audio.js)
