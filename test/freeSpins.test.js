@@ -63,11 +63,11 @@ test('level 1 -> 2: 3, 4, 5 scatters give 6, 8, 10 spins and pause level 1', () 
   }
 });
 
-test('level 2 -> 3: 3 scatters give 4 spins, the only way into level 3', () => {
+test('level 2 -> 3: 3 scatters give 3 spins, the only way into level 3', () => {
   const { freeSpins, feature } = afterFreeSpin(state([4, 8]), 3, 0);
-  assert.deepEqual(freeSpins.counters, [4, 7, 4]);
-  assert.deepEqual(feature, { type: 'levelUp', level: 3, awarded: 4 });
-  assert.deepEqual(config.FREE_SPINS.awards[3], { 3: 4 });
+  assert.deepEqual(freeSpins.counters, [4, 7, 3]);
+  assert.deepEqual(feature, { type: 'levelUp', level: 3, awarded: 3 });
+  assert.deepEqual(config.FREE_SPINS.awards[3], { 3: 3 });
 });
 
 test('when a level runs out the game returns to the level below where it left off', () => {

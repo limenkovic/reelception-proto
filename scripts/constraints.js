@@ -15,7 +15,7 @@ const math = require('./lib/math');
 const sets = config.REEL_SETS;
 const pct = (x) => `${(x * 100).toFixed(2)}%`;
 const perSpin = (mode, symbol) => sets[mode].reduce((sum, strip) => sum + math.expectedInView(strip, symbol), 0);
-const triggerChance = () => Object.values(math.triggerChances(sets.base)).reduce((a, b) => a + b, 0);
+const triggerChance = () => 1 / math.triggerGaps().mean;
 const HIGH = ['BOSS', 'SOLDIER', 'ARCHITECT', 'HACKER', 'AGENT'];
 
 // `slow` constraints need a simulation; they run from the command line but not in the
@@ -25,22 +25,30 @@ const SIM_FEATURES = 2_000_000;
 const CONSTRAINTS = [
   {
     id: 'base-trigger-frequency',
-    text: 'Base game: free spins trigger on average once every 100 to 120 spins',
+    text: 'Base game: free spins trigger on average once every 150 to 170 spins',
     measure() {
       const every = 1 / triggerChance();
-      return { ok: every >= 100 && every <= 120, value: `1 in ${every.toFixed(1)} spins` };
+      return { ok: every >= 150 && every <= 170, value: `1 in ${every.toFixed(1)} spins` };
     },
   },
   {
-    id: 'trigger-consistency',
-    text: 'Base game: gaps between features are even - at most 10% under 25 spins, none over 220',
+    id: 'independent-spins',
+    text: 'Base game: every spin is an independent draw; scatter-rich reels are drawn at a fixed chance and bring two scatters at least once in 35 spins',
     measure() {
-      const gaps = math.triggerGaps(sets.base);
-      const short = gaps.within(24);
+      const gaps = math.triggerGaps();
+      const every = 1 / gaps.twoScatters;
       return {
-        ok: short <= 0.10 && config.TRIGGER_GUARANTEE.to <= 220,
-        value: `${pct(short)} of gaps under 25 spins, longest possible ${config.TRIGGER_GUARANTEE.to}, half between ${gaps.quantile(0.25)} and ${gaps.quantile(0.75)}`,
+        ok: typeof config.RICH_REELS.chance === 'number' && every <= 35,
+        value: `rich reels on ${pct(gaps.richSpins)} of spins, two scatters without a trigger 1 in ${every.toFixed(1)} spins`,
       };
+    },
+  },
+  {
+    id: 'feature-value',
+    text: 'Free spins bought at 100x bet are a fair price: option 1 costs 100x',
+    measure() {
+      const price = config.BUY_BONUS[0].price;
+      return { ok: price === 100, value: `${price}x` };
     },
   },
   {
@@ -54,10 +62,10 @@ const CONSTRAINTS = [
   },
   {
     id: 'base-return',
-    text: 'Base game returns 60% (59.5% to 60.5%)',
+    text: 'Base game returns 35% (34.5% to 35.5%)',
     measure() {
-      const { rtp } = math.lineReturn(sets.base);
-      return { ok: rtp >= 0.595 && rtp <= 0.605, value: pct(rtp) };
+      const { rtp } = { rtp: math.baseReturn() };
+      return { ok: rtp >= 0.345 && rtp <= 0.355, value: pct(rtp) };
     },
   },
   {
@@ -78,9 +86,10 @@ const CONSTRAINTS = [
   },
   {
     id: 'level-3-wilds',
-    text: 'Level 3: one wild lands per spin on average (0.95 to 1.05)',
+    text: 'Level 3: one wild lands per spin on average before any are locked (0.95 to 1.05)',
     measure() {
-      const value = perSpin('fs3', config.WILD);
+      const rule = config.FREE_SPINS.rules[3];
+      const value = rule.wildChance.reduce((a, b) => a + b, 0) / 100 + perSpin('fs3', config.WILD);
       return { ok: value >= 0.95 && value <= 1.05, value: `${value.toFixed(2)} per spin` };
     },
   },
@@ -94,12 +103,12 @@ const CONSTRAINTS = [
   {
     id: 'free-spins-return',
     slow: true,
-    text: 'Free spins return 35% (34% to 36%)',
+    text: 'Free spins return 60% (59% to 61%)',
     measure() {
       const sim = math.simulateFeatures(SIM_FEATURES, 11);
       const value = sim.average * triggerChance();
       return {
-        ok: value >= 0.34 && value <= 0.36,
+        ok: value >= 0.59 && value <= 0.61,
         value: `${pct(value)}, give or take ${pct(sim.stderr * triggerChance())} (${SIM_FEATURES.toLocaleString('en')} features simulated)`,
       };
     },

@@ -10,9 +10,19 @@ const FILE = path.join(__dirname, '..', '..', 'server', 'game', 'reelsets.js');
 
 const TITLES = {
   base: 'Base game. No multiplier symbols.',
+  baseRich: 'Base game, scatter-rich: drawn instead of the base reels now and then (config.RICH_REELS).',
   fs1: 'Free spins level 1. Scatters (BONUS) on every reel.',
   fs2: 'Free spins level 2. Scatters (BONUS) only on reels 1, 3 and 5.',
   fs3: 'Free spins level 3. Scatters (BONUS) only on reel 3.',
+  fs2b: 'Math version 2, free spins level 2 (sticky wilds). Scatters on reels 1, 3 and 5.',
+  fs3b: 'Math version 2, free spins level 3 (persistent multiplier). Scatters only on reel 3.',
+  baseG: 'Gem versions (3 and 4), base game: as the base reels, with silver as the scatter.',
+  baseRichG: 'Gem versions, base game, scatter-rich, with silver as the scatter.',
+  fs1g: 'Gem versions, level 1: gold and diamond on reel 5.',
+  fs2g: 'Math version 3, level 2 (persistent multiplier): gold, diamond and emerald on reel 5.',
+  fs3g: 'Math version 3, level 3 (sticky wilds): gold, diamond and emerald on reel 5.',
+  fs2gb: 'Math version 4, level 2 (sticky wilds): gold, diamond and emerald on reel 5.',
+  fs3gb: 'Math version 4, level 3 (persistent multiplier): gold, diamond and emerald on reel 5.',
 };
 
 function formatStrip(strip) {
@@ -23,7 +33,7 @@ function formatStrip(strip) {
   return `  [\n${lines.join('\n')}\n  ],`;
 }
 
-// `sets` is { base, fs1, fs2, fs3 }. The comment block at the top of the file is kept.
+// `sets` is { base, baseRich, fs1, fs2, fs3 }. The comment block at the top of the file is kept.
 function writeReelSets(sets) {
   const current = fs.readFileSync(FILE, 'utf8');
   let out = current.slice(0, current.indexOf('// Base game.'));
@@ -31,7 +41,7 @@ function writeReelSets(sets) {
     const reels = sets[mode].map((strip, i) => `  // Reel ${i + 1} (${strip.length} symbols)\n${formatStrip(strip)}`);
     out += `// ${TITLES[mode]}\nconst ${mode} = [\n${reels.join('\n')}\n];\n\n`;
   }
-  out += 'module.exports = { base, fs1, fs2, fs3 };\n';
+  out += `module.exports = { ${Object.keys(TITLES).join(', ')} };\n`;
   fs.writeFileSync(FILE, out);
 }
 

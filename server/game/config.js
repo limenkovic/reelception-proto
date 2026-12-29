@@ -10,6 +10,10 @@ const ROWS = 3;
 const WILD = 'WILD';
 const SCATTER = 'BONUS';
 const MULTIPLIER = 'CASH';
+// Every symbol that acts as a scatter: BONUS, and the four gems of the gem math
+// versions (server/game/mathVersions.js). None of them pays or forms a line, and
+// wilds do not stand in for them.
+const SCATTERS = [SCATTER, 'SILVER', 'GOLD', 'DIAMOND', 'EMERALD'];
 
 // Display names. The client loads art from assets/symbols/<id in lowercase>.png.
 // BONUS is the scatter. CASH is the multiplier symbol, on the reels in free spins only.
@@ -26,6 +30,10 @@ const SYMBOLS = {
   WILD: { name: 'Wild' },
   BONUS: { name: 'Bonus' },
   CASH: { name: 'Multiplier' },
+  SILVER: { name: 'Silver' },
+  GOLD: { name: 'Gold' },
+  DIAMOND: { name: 'Diamond' },
+  EMERALD: { name: 'Emerald' },
 };
 
 // Payouts as multiples of the line bet, indexed by count of matching symbols (3, 4, 5).
@@ -77,21 +85,21 @@ const START_BALANCE = 100000;
 // to. When the free spins reach the cap they pay up to it and end at once.
 const MAX_WIN = 20000;
 
-// Dry spell guarantee in the base game. After each feature a limit is drawn evenly
-// between `from` and `to`; if free spins have not started by themselves when that
-// many paid spins have been played, that spin lands three scatters. The reels carry
-// fewer scatters to make room for it, so the average gap stays the same while very
-// short and very long gaps become rarer.
-const TRIGGER_GUARANTEE = { from: 90, to: 210 };
+// Scatter-rich base reels. Every base spin is an independent draw: with chance
+// RICH_REELS.chance it is drawn from REEL_SETS.baseRich, otherwise from the ordinary
+// base reels, whatever happened before. The ordinary reels carry one scatter each, so
+// they rarely trigger; the rich reels bring most of the features and, more often,
+// two scatters and the anticipation that goes with them.
+const RICH_REELS = { chance: 0.081 };
 
-// Buy bonus: pay `price` bets for a spin that lands three scatters and starts free
-// spins. `guarantee` lists the levels that are certain to be reached: each one is
-// triggered before half of the spins of the level below have been played, unless it
-// happens by itself sooner. Prices are placeholders, not calculated yet.
+// Buy bonus: pay `price` bets for a spin that starts free spins. `guarantee` lists the
+// levels that are sure to be reached: a spin on the level below that does not trigger
+// the level by itself may be forced to, with a chance rising in a straight line from 0
+// on that level's first spin to certain on its last (freeSpins.guaranteeBoost).
 const BUY_BONUS = [
-  { id: 1, name: 'Free spins', text: 'Starts free spins on level 1.', price: 80, guarantee: [] },
-  { id: 2, name: 'Level 2 guaranteed', text: 'Level 2 is triggered before half of level 1 is played.', price: 200, guarantee: [2] },
-  { id: 3, name: 'Level 3 guaranteed', text: 'Level 2 before half of level 1, then level 3 before half of level 2.', price: 500, guarantee: [2, 3] },
+  { id: 1, name: 'Free spins', text: 'Starts free spins on level 1.', price: 100, guarantee: [] },
+  { id: 2, name: 'Level 2 guaranteed', text: 'Level 2 is sure to be triggered during level 1.', price: 245, guarantee: [2] },
+  { id: 3, name: 'Level 3 guaranteed', text: 'Level 2 is sure to come during level 1, then level 3 during level 2.', price: 775, guarantee: [2, 3] },
 ];
 
 const FREE_SPINS = {
@@ -100,7 +108,7 @@ const FREE_SPINS = {
   awards: {
     1: { 3: 10, 4: 12, 5: 15 }, // base game -> level 1
     2: { 3: 6, 4: 8, 5: 10 }, // level 1 -> level 2
-    3: { 3: 4 }, // level 2 -> level 3: always 4 spins
+    3: { 3: 3 }, // level 2 -> level 3: always 3 spins
   },
   // Retrigger per level: this many scatters (short of a level-up) add spins. `spins`
   // lists what is added to each level's counter, level 1 first; the last entry is the
@@ -121,7 +129,10 @@ const FREE_SPINS = {
   rules: {
     1: {},
     2: { persistMultipliers: true },
-    3: { stickyWilds: true },
+    // Level 3 wilds are not on the reel strips. Each reel lands one with the chance
+    // given in wildChance (percent, reel 1 first), less wildChanceStep for every
+    // sticky wild already on that reel.
+    3: { stickyWilds: true, wildChance: [10, 20, 20, 25, 25], wildChanceStep: 5 },
   },
 };
 
@@ -146,6 +157,7 @@ module.exports = {
   WILD,
   SCATTER,
   MULTIPLIER,
+  SCATTERS,
   SYMBOLS,
   PAYTABLE,
   MULTIPLIER_VALUES,
@@ -155,7 +167,7 @@ module.exports = {
   START_BALANCE,
   FREE_SPINS,
   MAX_WIN,
-  TRIGGER_GUARANTEE,
+  RICH_REELS,
   BUY_BONUS,
   MODES,
   REEL_SETS,

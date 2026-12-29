@@ -33,7 +33,9 @@ function play(st, grid, values = []) {
     throw new Error(`no such multiplier value ${value}`);
   });
   let stops = config.REELS;
-  const rng = () => (stops-- > 0 ? 0 : queue.shift());
+  // On level 3 each reel then rolls for a wild: 99 means none lands.
+  let wildRolls = st.counters.length === 3 ? config.REELS : 0;
+  const rng = () => (stops-- > 0 ? 0 : wildRolls-- > 0 ? 99 : queue.shift());
   return playFreeSpin(st, rng, (g) => g.forEach((column, reel) => column.splice(0, 3, ...grid[reel])));
 }
 
@@ -199,4 +201,18 @@ test('win cap: wins below it are untouched', () => {
   const result = play(state([5]), kingsWin());
   assert.equal(result.totalWin, P.K[3] * LINE_BET);
   assert.notEqual(result.freeSpins, null);
+});
+
+test('level 3: a reel lands a wild with its own chance, 5 points less per sticky wild on it', () => {
+  const rule = config.FREE_SPINS.rules[3];
+  assert.deepEqual(rule.wildChance, [10, 20, 20, 25, 25]);
+  // Every roll comes up 7: only reels whose chance is above 7 land a wild. Reel 1 has
+  // one sticky wild (10 - 5 = 5), reel 5 has two (25 - 10 = 15).
+  const st = state([5, 5, 3], { stickyWilds: [[0, 0], [4, 0], [4, 1]] });
+  let stops = config.REELS;
+  const rng = (n) => (stops-- > 0 ? 0 : n === 100 ? 7 : 0);
+  const spin = playFreeSpin(st, rng);
+  const landedOn = spin.newStickyWilds.map(([reel]) => reel);
+  assert.deepEqual(landedOn, [1, 2, 3, 4]);
+  assert.deepEqual(spin.newStickyWilds.find(([reel]) => reel === 4), [4, 2]);
 });

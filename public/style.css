@@ -878,3 +878,53 @@ body {
   .overlay { animation: none; }
   .bg { transition: none; }
 }
+
+/* Which player this tab is (see the admin page) and the math version in use. */
+.player-tag {
+  position: absolute;
+  left: 1.2%;
+  top: 1.6%;
+  padding: 0.25cqw 0.7cqw;
+  border-radius: 1cqw;
+  background: rgba(14, 16, 12, 0.6);
+  color: rgba(242, 235, 219, 0.85);
+  font-family: var(--font-ui);
+  font-size: 0.85cqw;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  pointer-events: none;
+}
+
+/* Gem versions: a level change comes in quickly while the reels turn. */
+.stage.quick-switch .bg { transition-duration: 0.5s; }
+
+/* Gem versions: what a gem gave, in the middle of the reels. It does not stop the game. */
+.flash {
+  position: absolute;
+  left: 50%;
+  top: 51.3%;
+  translate: -50% -50%;
+  padding: 0.5cqw 1.8cqw;
+  border-radius: 1.2cqw;
+  background: rgba(10, 12, 9, 0.72);
+  color: var(--accent);
+  font-family: var(--font-ui);
+  font-size: 3.2cqw;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  text-shadow: 0 0 1.2cqw var(--glow), 0 0.15cqw 0.3cqw rgba(0, 0, 0, 0.8);
+  pointer-events: none;
+  opacity: 0;
+  z-index: 6;
+}
+.flash[hidden] { display: none; }
+.flash.show { animation: flash-pop 1.5s ease-out both; }
+@keyframes flash-pop {
+  0% { opacity: 0; scale: 0.7; }
+  12% { opacity: 1; scale: 1.08; }
+  22% { scale: 1; }
+  75% { opacity: 1; }
+  100% { opacity: 0; scale: 1; }
+}

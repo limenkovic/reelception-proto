@@ -2,8 +2,9 @@
 
 const config = require('./config');
 const engine = require('./engine');
+const mathVersions = require('./mathVersions');
 
-const { FREE_SPINS, TRIGGER_GUARANTEE, MAX_WIN, WILD, MULTIPLIER, MULTIPLIER_VALUES, PAYLINES } = config;
+const { FREE_SPINS, MAX_WIN, WILD, MULTIPLIER, MULTIPLIER_VALUES, PAYLINES } = config;
 
 // Free spins state is null in the base game, otherwise:
 //
@@ -11,14 +12,15 @@ const { FREE_SPINS, TRIGGER_GUARANTEE, MAX_WIN, WILD, MULTIPLIER, MULTIPLIER_VAL
 //                entry is the level being played. Moving up a level pushes a new
 //                counter and pauses the ones below; when the top counter runs out it
 //                is dropped and play continues on the level underneath.
-//   multiplier   Persistent multiplier built up on level 2 (0 = none yet).
-//   stickyWilds  [reel, row] positions locked as wilds on level 3.
+//   math         Math version the feature is played on (mathVersions.js); none = the first.
+//   multiplier   Persistent multiplier built up on the multiplier level (0 = none yet).
+//   stickyWilds  [reel, row] positions locked as wilds on the sticky wild level.
 //   totalWin     Feature win so far.
 //   bet          Bet that triggered the feature.
 //   triggerWin   What the triggering spin paid; it counts towards the win cap.
 //   guarantee    Bought features only: levels still to be guaranteed, e.g. [2, 3].
-//   deadline     { level: n }: the n-th spin played on the level below `level` is
-//                forced to trigger it, if it has not been reached by then.
+//   span         { level: n }: `level` is guaranteed and not reached yet; n is the
+//                number of spins the level below was awarded when it was entered.
 //   played       { level: spins played on that level so far }.
 //
 // The multiplier and sticky wilds are kept for the rest of the feature, whichever
@@ -36,10 +38,15 @@ function spinsFor(level, scatterCount) {
   return awards[Math.min(scatterCount, most)] || 0;
 }
 
-// Base game: the paid spin, counted from the last feature, on which free spins are
-// forced if they have not started by themselves.
-function drawTriggerLimit(rng = engine.defaultRng) {
-  return TRIGGER_GUARANTEE.from + rng(TRIGGER_GUARANTEE.to - TRIGGER_GUARANTEE.from + 1);
+// The spin that starts a bought feature: drawn from the scatter-rich base reels until
+// it shows a trigger, so a bought feature starts with 3, 4 or 5 scatters in the same
+// proportions as one won on those reels.
+function triggerRound(bet, rng = engine.defaultRng, math = undefined) {
+  const base = mathVersions.baseGame(math);
+  for (;;) {
+    const round = engine.playRound(bet, rng, base.richStrips);
+    if (round.scatters.count >= base.need) return round;
+  }
 }
 
 // What the feature can still pay before the round reaches the win cap.
@@ -47,22 +54,26 @@ function roomUnderCap(state) {
   return Math.max(0, MAX_WIN * state.bet - (state.triggerWin || 0) - state.totalWin);
 }
 
-// For a guaranteed level: which spin of the level below forces it. It is drawn from
-// the first half of that level's spins, so the player cannot tell when it will come.
-function drawDeadline(spinsAwarded, rng) {
-  return 1 + rng(Math.max(1, Math.floor(spinsAwarded / 2)));
+// For a guaranteed level: the chance that spin number `played` of the level below is
+// made to trigger it, when it does not by itself. It rises in a straight line from 0
+// on the first spin to 1 on the last of the `span` spins the level was awarded; the
+// level's very last spin is always forced, whatever its number.
+function guaranteeBoost(played, span, isLastSpin) {
+  if (isLastSpin || span <= 1) return 1;
+  return Math.min(1, (played - 1) / (span - 1));
 }
 
 // After a base game spin: 3+ scatters start level 1. `triggerWin` is what that spin
 // paid. `guarantee` (bought features) lists the levels that must be reached.
-function afterBaseSpin(scatterCount, bet, triggerWin = 0, guarantee = [], rng = engine.defaultRng) {
+function afterBaseSpin(scatterCount, bet, triggerWin = 0, guarantee = [], rng = engine.defaultRng, math = undefined) {
   const awarded = spinsFor(1, scatterCount);
   if (!awarded) return { freeSpins: null, feature: null };
   const state = { counters: [awarded], multiplier: 0, stickyWilds: [], totalWin: 0, bet, triggerWin };
+  if (math !== undefined) state.math = math;
   if (guarantee.length) {
     state.guarantee = guarantee.slice();
     state.played = {};
-    state.deadline = guarantee.includes(2) ? { 2: drawDeadline(awarded, rng) } : {};
+    state.span = guarantee.includes(2) ? { 2: awarded } : {};
   }
   return {
     freeSpins: state,
@@ -72,17 +83,26 @@ function afterBaseSpin(scatterCount, bet, triggerWin = 0, guarantee = [], rng = 
 
 // Puts enough scatters in view to trigger the level above `level`, on random reels
 // among those that carry one and on rows not covered by a sticky wild.
-function forceScatters(grid, level, stickyWilds, rng) {
-  const need = Math.min(...Object.keys(FREE_SPINS.awards[level + 1]).map(Number));
-  const strips = config.stripsFor(level);
-  const reels = strips.map((strip, reel) => (strip.includes(config.SCATTER) ? reel : -1)).filter((r) => r >= 0);
-  grid.forEach((column) => column.forEach((s, row) => { if (s === config.SCATTER) column[row] = 'J'; }));
+function forceScatters(grid, level, stickyWilds, rng, math) {
+  const gems = mathVersions.gemsFor(math);
+  // What has to land: the scatter count that moves up a level, or the one gem that does.
+  const symbol = gems
+    ? Object.keys(gems.symbols).find((gem) => gems.symbols[gem].level === level + 1)
+    : config.SCATTER;
+  const need = gems ? 1 : Math.min(...Object.keys(FREE_SPINS.awards[level + 1]).map(Number));
+  const strips = mathVersions.stripsFor(math, level);
+  const reels = strips.map((strip, reel) => (strip.includes(symbol) ? reel : -1)).filter((r) => r >= 0);
+  grid.forEach((column) => column.forEach((s, row) => { if (config.SCATTERS.includes(s)) column[row] = 'J'; }));
+  const placed = [];
   for (let i = 0; i < need && reels.length; i++) {
     const [reel] = reels.splice(rng(reels.length), 1);
     const rows = [0, 1, 2].filter((row) => !stickyWilds.some(([r, w]) => r === reel && w === row));
     const from = rows.length ? rows : [0, 1, 2];
-    grid[reel][from[rng(from.length)]] = config.SCATTER;
+    const row = from[rng(from.length)];
+    grid[reel][row] = symbol;
+    placed.push([reel, row, symbol]);
   }
+  return placed; // [reel, row, symbol] of the scatters put on the grid
 }
 
 const MULTIPLIER_WEIGHT = MULTIPLIER_VALUES.reduce((sum, [, weight]) => sum + weight, 0);
@@ -96,24 +116,65 @@ function drawMultiplier(rng) {
   return MULTIPLIER_VALUES[0][0];
 }
 
+// Level 3: each reel may land one wild. Its chance is the reel's wildChance, less
+// wildChanceStep for every sticky wild already on that reel. The wild takes a row that
+// holds neither a sticky wild nor a scatter.
+function landWilds(grid, rules, stickyWilds, rng) {
+  for (let reel = 0; reel < grid.length; reel++) {
+    const locked = stickyWilds.filter(([r]) => r === reel).map(([, row]) => row);
+    const chance = rules.wildChance[reel] - rules.wildChanceStep * locked.length;
+    if (!(rng(100) < chance)) continue;
+    const rows = grid[reel].map((_, row) => row)
+      .filter((row) => !locked.includes(row) && !config.SCATTERS.includes(grid[reel][row]));
+    if (rows.length) grid[reel][rows[rng(rows.length)]] = WILD;
+  }
+}
+
+// Gem versions: { symbol, level, spins } for the gem in view that counts on the level
+// played, or null.
+function gemAward(math, level, scatterSymbols) {
+  const gems = mathVersions.gemsFor(math);
+  if (!gems) return null;
+  const symbol = scatterSymbols.find((s) => gems.symbols[s] && gems.symbols[s].level <= level + 1);
+  return symbol ? { symbol, ...gems.symbols[symbol] } : null;
+}
+
 // Plays one free spin on the current level and returns what happened plus the next
 // state. `tweak(grid)` may alter the grid right after the reels stop (cheats).
 function playFreeSpin(state, rng = engine.defaultRng, tweak = null) {
   const level = currentLevel(state);
-  const rules = FREE_SPINS.rules[level] || {};
+  const rules = mathVersions.rulesFor(state.math, level);
 
-  const { grid } = engine.spinReels(rng, config.stripsFor(level));
+  const { grid } = engine.spinReels(rng, mathVersions.stripsFor(state.math, level));
+  if (rules.wildChance) landWilds(grid, rules, state.stickyWilds, rng);
   if (tweak) tweak(grid);
 
-  // Bought guarantee: this is the spin that has to trigger the next level.
+  // Bought guarantee: a spin that does not reach the guaranteed next level by itself
+  // may be made to, with a chance that grows spin by spin (guaranteeBoost).
   let played = state.played;
+  let forced = [];
   if (state.guarantee) {
     played = { ...state.played, [level]: (state.played[level] || 0) + 1 };
-    if (state.deadline[level + 1] === played[level]) forceScatters(grid, level, state.stickyWilds, rng);
+    const span = state.span[level + 1];
+    if (span) {
+      const covered = (reel, row) => state.stickyWilds.some(([r, w]) => r === reel && w === row);
+      const gems = mathVersions.gemsFor(state.math);
+      // Scatters in view that count towards the next level (a sticky wild hides one).
+      const found = engine.findScatters(grid);
+      const natural = found.positions.filter(([reel, row], i) => !covered(reel, row)
+        && (!gems || (gems.symbols[found.symbols[i]] || {}).level === level + 1)).length;
+      const need = gems ? 1 : Math.min(...Object.keys(FREE_SPINS.awards[level + 1]).map(Number));
+      const boost = guaranteeBoost(played[level], span, state.counters[state.counters.length - 1] === 1);
+      if (natural < need && boost > 0 && (boost >= 1 || rng(1e6) / 1e6 < boost)) {
+        forced = forceScatters(grid, level, state.stickyWilds, rng, state.math);
+      }
+    }
   }
 
-  // Wilds locked earlier cover whatever landed underneath them.
+  // Wilds locked earlier cover whatever landed underneath them - except a scatter the
+  // guarantee had to put on a reel that is all sticky wilds.
   for (const [reel, row] of state.stickyWilds) grid[reel][row] = WILD;
+  for (const [reel, row, symbol] of forced) grid[reel][row] = symbol;
 
   // On a sticky level every wild in view is locked from now on.
   let stickyWilds = state.stickyWilds;
@@ -144,19 +205,18 @@ function playFreeSpin(state, rng = engine.defaultRng, tweak = null) {
   const scatters = engine.findScatters(grid);
   const outcome = capped
     ? { freeSpins: null, feature: { type: 'end', level, totalWin: state.totalWin + totalWin, capped: true } }
-    : afterFreeSpin({ ...state, multiplier, stickyWilds, played }, scatters.count, totalWin);
+    : afterFreeSpin({ ...state, multiplier, stickyWilds, played }, scatters.count, totalWin, scatters.symbols);
 
   // A guaranteed level has been reached (forced or by itself): it needs no more
-  // forcing, and the next guaranteed level gets its own deadline.
+  // forcing, and the next guaranteed level starts its own count.
   const next = outcome.freeSpins;
   if (next && next.guarantee && outcome.feature && outcome.feature.type === 'levelUp') {
     const reached = outcome.feature.level;
-    const deadline = { ...next.deadline };
-    delete deadline[reached];
-    if (next.guarantee.includes(reached + 1) && !(reached + 1 in next.played) && !deadline[reached + 1]) {
-      deadline[reached + 1] = (next.played[reached] || 0) + drawDeadline(outcome.feature.awarded, rng);
-    }
-    next.deadline = deadline;
+    const span = { ...next.span };
+    delete span[reached];
+    // Only the first time: a level that has been played once is not guaranteed again.
+    if (next.guarantee.includes(reached + 1) && !(reached + 1 in next.played)) span[reached + 1] = outcome.feature.awarded;
+    next.span = span;
   }
 
   return {
@@ -170,6 +230,7 @@ function playFreeSpin(state, rng = engine.defaultRng, tweak = null) {
     multiplier: { persistentBefore: state.multiplier, fromSymbols, applied, persistent: multiplier },
     stickyWilds,
     newStickyWilds,
+    gem: gemAward(state.math, level, scatters.symbols), // gem versions: what the gem in view gave
     freeSpins: outcome.freeSpins,
     feature: outcome.feature,
   };
@@ -177,15 +238,29 @@ function playFreeSpin(state, rng = engine.defaultRng, tweak = null) {
 
 // Counter bookkeeping after a free spin: use up one spin of the current level and add
 // the win, then apply scatters, then drop any levels that have run out.
-function afterFreeSpin(state, scatterCount, win) {
+function afterFreeSpin(state, scatterCount, win, scatterSymbols = []) {
   const counters = state.counters.slice();
   const top = counters.length - 1;
   counters[top] -= 1;
   const next = { ...state, counters, totalWin: state.totalWin + win };
   let feature = null;
 
-  const levelUpSpins = spinsFor(counters.length + 1, scatterCount);
-  if (levelUpSpins) {
+  const gems = mathVersions.gemsFor(state.math);
+  const levelUpSpins = gems ? 0 : spinsFor(counters.length + 1, scatterCount);
+  if (gems) {
+    // Gem versions: the one gem in view adds its spins to its level, and moves the
+    // game up when that is the level above.
+    const symbol = scatterSymbols.find((s) => gems.symbols[s]);
+    const gem = symbol && gems.symbols[symbol];
+    if (gem && gem.level <= counters.length) {
+      counters[gem.level - 1] += gem.spins;
+      const added = counters.map((_, i) => (i === gem.level - 1 ? gem.spins : 0));
+      feature = { type: 'retrigger', level: counters.length, awarded: added[top], added, gem: symbol };
+    } else if (gem && gem.level === counters.length + 1) {
+      counters.push(gem.spins);
+      feature = { type: 'levelUp', level: counters.length, awarded: gem.spins, gem: symbol };
+    }
+  } else if (levelUpSpins) {
     counters.push(levelUpSpins);
     feature = { type: 'levelUp', level: counters.length, awarded: levelUpSpins };
   } else {
@@ -212,4 +287,4 @@ function afterFreeSpin(state, scatterCount, win) {
   return { freeSpins: next, feature };
 }
 
-module.exports = { currentLevel, spinsFor, drawTriggerLimit, roomUnderCap, forceScatters, afterBaseSpin, afterFreeSpin, drawMultiplier, playFreeSpin };
+module.exports = { currentLevel, spinsFor, triggerRound, guaranteeBoost, roomUnderCap, forceScatters, afterBaseSpin, afterFreeSpin, drawMultiplier, playFreeSpin };

@@ -3,7 +3,7 @@
 const crypto = require('crypto');
 const config = require('./config');
 
-const { REELS, ROWS, WILD, SCATTER, PAYTABLE, PAYLINES, REEL_STRIPS } = config;
+const { REELS, ROWS, WILD, SCATTERS, PAYTABLE, PAYLINES, REEL_STRIPS } = config;
 
 const defaultRng = (max) => crypto.randomInt(max);
 
@@ -83,10 +83,19 @@ function findSymbol(grid, wanted) {
   return positions;
 }
 
-// Scatters count anywhere in the window.
+// Scatters count anywhere in the window. `symbols` names the scatter at each position.
 function findScatters(grid) {
-  const positions = findSymbol(grid, SCATTER);
-  return { count: positions.length, positions };
+  const positions = [];
+  const symbols = [];
+  grid.forEach((column, reel) => {
+    column.forEach((symbol, row) => {
+      if (SCATTERS.includes(symbol)) {
+        positions.push([reel, row]);
+        symbols.push(symbol);
+      }
+    });
+  });
+  return { count: positions.length, positions, symbols };
 }
 
 // One base game spin for a total bet. Does not touch balances or feature state; the

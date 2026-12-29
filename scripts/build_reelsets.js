@@ -23,53 +23,87 @@ const at = (list) => (i) => list[i];
 
 // Base game: mostly low symbols, few portraits. Scatters set the trigger frequency,
 // wilds are the main dial for the line return.
-const BASE = { J: 9, Q: 8, K: 8, A: 7, BOSS: 3, SOLDIER: 2, ARCHITECT: 2, HACKER: 2, AGENT: 1 };
+// The reels are long, so that one scatter per reel makes a natural trigger rare.
+const BASE = { J: 13, Q: 12, K: 12, A: 11, BOSS: 4, SOLDIER: 3, ARCHITECT: 3, HACKER: 3, AGENT: 2 };
+const BASE_WILDS = [2, 3, 3, 1, 1];
+const baseReel = (i) => ({ ...BASE, ...(i % 2 ? { J: BASE.J + 1 } : {}), WILD: BASE_WILDS[i] });
 
 // Free spins. Levels 1 and 2 are built for how often they win: the first three reels
-// are packed with J and Q so that three of a kind (a small win) comes up often. On
-// level 2 reels 4 and 5 are an even mix, so longer wins stay rare; on level 1 they
-// lean towards J and Q too (TAIL_ONE), so wins run on to four and five of a kind.
+// are packed with two low symbols so that three of a kind (a small win) comes up
+// often - K and A on level 1, the better paying pair, J and Q on level 2. On level 2
+// reels 4 and 5 are an even mix, so longer wins stay rare; on level 1 they lean
+// towards K and A too (TAIL_ONE), so wins run on to four and five of a kind.
 const HIGH_ONE = { BOSS: 1, SOLDIER: 1, ARCHITECT: 1, HACKER: 1, AGENT: 1 };
 const HIGH_FEW = { BOSS: 2, SOLDIER: 2, ARCHITECT: 2, HACKER: 1, AGENT: 1 };
-const TAIL_ONE = { J: 13, Q: 11, K: 5, A: 5, BOSS: 3, SOLDIER: 2, ARCHITECT: 2, HACKER: 2, AGENT: 1 };
+const TAIL_ONE = { K: 16, A: 14, J: 3, Q: 2, BOSS: 2, SOLDIER: 2, ARCHITECT: 1, HACKER: 1, AGENT: 1 };
 const EVEN = { J: 6, Q: 6, K: 6, A: 6, BOSS: 5, SOLDIER: 5, ARCHITECT: 4, HACKER: 4, AGENT: 3 };
 // Level 3 keeps a mix where neighbouring reels match less often.
 const LETTERS = { J: 8, Q: 8, K: 7, A: 7, BOSS: 4, SOLDIER: 4, ARCHITECT: 3, HACKER: 2, AGENT: 2 };
 const PORTRAITS = { J: 4, Q: 4, K: 4, A: 4, BOSS: 7, SOLDIER: 6, ARCHITECT: 6, HACKER: 5, AGENT: 5 };
 
 const DESIGN = {
-  // Reels 2 and 4 carry one more J than the others, reel 1 one more Q. Wilds sit
-  // mostly on the first three reels, where they do the most for the line return.
-  // Scatters are few: on their own they start free spins about once in 270 spins,
-  // and the dry spell guarantee (config.TRIGGER_GUARANTEE) supplies the rest.
-  base: reels((i) => ({
-    ...BASE,
-    ...(i % 2 ? { J: BASE.J + 1 } : {}),
-    ...(i === 0 ? { Q: BASE.Q + 1 } : {}),
-    WILD: at([4, 3, 4, 2, 2])(i),
-    BONUS: at([2, 1, 1, 1, 1])(i),
-  })),
-  // Level 1, the collector: about 6 spins in 10 win, with wilds on every reel. Three
+  // Reels 2 and 4 carry one more J than the others. Wilds sit mostly on the first
+  // three reels, where they do the most for the line return. One scatter per reel:
+  // on their own these reels start free spins only about once in 1,200 spins.
+  base: reels((i) => ({ ...baseReel(i), BONUS: 1 })),
+  // The same reels with five scatters each, drawn now and then (config.RICH_REELS):
+  // about 1 spin in 16 on them starts free spins and 1 in 5 shows two scatters.
+  baseRich: reels((i) => ({ ...baseReel(i), BONUS: 5 })),
+  // Level 1, the collector: about 2 spins in 3 win, with plenty of wilds on every reel. Three
   // scatters on every reel take about 4 features in 10 on to level 2.
   fs1: reels((i) => (i < 3
-    ? { J: 18, Q: 16, K: 4, A: 2, ...HIGH_ONE, WILD: at([1, 2, 2])(i), BONUS: 3 }
-    : { ...TAIL_ONE, WILD: 1, BONUS: 3, CASH: 1 })),
+    ? { K: 18, A: 16, J: 4, Q: 2, ...HIGH_ONE, WILD: at([3, 4, 4])(i), BONUS: 3 }
+    : { ...TAIL_ONE, WILD: 3, BONUS: 3, CASH: 1 })),
   // Level 2: about a quarter of the spins win. Multiplier symbols on every reel, one in
   // view per spin on average.
   fs2: reels((i) => (i < 3
-    ? { J: 11, Q: 10, K: 7, A: 6, ...HIGH_FEW, WILD: at([0, 0, 1])(i), CASH: at([3, 3, 3])(i), BONUS: at([3, 0, 3])(i) }
-    : { ...EVEN, CASH: at([0, 0, 0, 3, 4])(i), BONUS: at([0, 0, 0, 0, 3])(i) })),
-  // Level 3: wilds on reels 3, 4 and 5, one landing per spin on average. With none on
-  // reels 1 and 2 a line still needs a real pair to start, which keeps sticky wilds
-  // from paying on every line.
-  fs3: reels((i) => ({ ...(i % 2 ? PORTRAITS : LETTERS), WILD: at([0, 0, 6, 6, 5])(i), BONUS: at([0, 0, 1, 0, 0])(i) })),
+    ? { J: 11, Q: 10, K: 7, A: 6, ...HIGH_FEW, WILD: at([0, 0, 2])(i), CASH: at([3, 3, 3])(i), BONUS: at([3, 0, 3])(i) }
+    : { ...EVEN, WILD: at([0, 0, 0, 1, 0])(i), CASH: at([0, 0, 0, 3, 4])(i), BONUS: at([0, 0, 0, 0, 3])(i) })),
+  // Level 3: no wilds on the strips; they land by chance per reel (FREE_SPINS.rules[3]
+  // in the config). Neighbouring reels use different mixes, so they match less often.
+  fs3: reels((i) => ({ ...(i % 2 ? PORTRAITS : LETTERS), BONUS: at([0, 0, 1, 0, 0])(i) })),
+  // Math version 2 swaps the mechanics of levels 2 and 3 (server/game/mathVersions.js).
+  // The symbol mix follows the mechanic, the scatters stay where the level has them.
+  // Level 2, sticky wilds: the level 3 mix with scatters on reels 1, 3 and 5.
+  fs2b: reels((i) => ({ ...(i % 2 ? PORTRAITS : LETTERS), BONUS: at([3, 0, 3, 0, 3])(i) })),
+  // Level 3, persistent multiplier: the level 2 mix with one scatter on reel 3 and
+  // slightly fewer multiplier symbols (0.8 to 0.9 in view per spin).
+  fs3b: reels((i) => (i < 3
+    ? { J: 11, Q: 10, K: 7, A: 6, ...HIGH_FEW, WILD: at([0, 0, 2])(i), CASH: at([3, 3, 3])(i), BONUS: at([0, 0, 1])(i) }
+    : { ...EVEN, WILD: at([0, 0, 0, 1, 0])(i), CASH: at([0, 0, 0, 2, 2])(i) })),
 };
 
-const SEEDS = { base: 1000, fs1: 2000, fs2: 3000, fs3: 4000 };
+// Gem versions (math versions 3 and 4). The base game keeps its reels, with the SILVER
+// gem in place of BONUS. Free spins: the same reels with the BONUS scatters taken off
+// and gems on reel 5 only. `gems` is what reel 5 carries; one gem on a reel of
+// about 50 symbols is in view on roughly 6% of spins.
+const onReelFive = (design, gems) => design.map((counts, i) => {
+  const { BONUS, ...rest } = counts;
+  return i === 4 ? { ...rest, ...gems } : rest;
+});
+const withSilver = (design) => design.map(({ BONUS, ...rest }) => ({ ...rest, SILVER: BONUS }));
+const UPPER_GEMS = { GOLD: 1, DIAMOND: 1, EMERALD: 1 };
+Object.assign(DESIGN, {
+  // Base game: the ordinary and the rich reels, with silver as the scatter.
+  baseG: withSilver(DESIGN.base),
+  baseRichG: withSilver(DESIGN.baseRich),
+  // Level 1: gold adds spins here, diamond opens level 2. No emerald.
+  fs1g: onReelFive(DESIGN.fs1, { GOLD: 1, DIAMOND: 1 }),
+  // Levels 2 and 3, mechanics as version 1 (fs2g, fs3g) and swapped as version 2.
+  fs2g: onReelFive(DESIGN.fs2, UPPER_GEMS),
+  fs3g: onReelFive(DESIGN.fs3, UPPER_GEMS),
+  fs2gb: onReelFive(DESIGN.fs2b, UPPER_GEMS),
+  fs3gb: onReelFive(DESIGN.fs3b, UPPER_GEMS),
+});
+
+const SEEDS = {
+  base: 1000, baseRich: 1500, fs1: 2000, fs2: 3000, fs3: 4000, fs2b: 5000, fs3b: 6000,
+  baseG: 1000, baseRichG: 1500, fs1g: 2000, fs2g: 3000, fs3g: 4000, fs2gb: 5000, fs3gb: 6000,
+};
 
 function build() {
   const sets = {};
-  for (const mode of config.MODES) sets[mode] = buildSet(DESIGN[mode], SEEDS[mode]);
+  for (const mode of Object.keys(DESIGN)) sets[mode] = buildSet(DESIGN[mode], SEEDS[mode]);
   return sets;
 }
 
@@ -77,18 +111,22 @@ module.exports = { DESIGN, build };
 
 if (require.main === module) {
   const sets = build();
-  for (const mode of config.MODES) config.REEL_SETS[mode] = sets[mode]; // measure the new sets
+  for (const mode of Object.keys(sets)) config.REEL_SETS[mode] = sets[mode]; // measure the new sets
   const pct = (x) => `${(x * 100).toFixed(2)}%`;
   const perSpin = (mode, symbol) => sets[mode].reduce((sum, strip) => sum + math.expectedInView(strip, symbol), 0).toFixed(2);
-  for (const mode of config.MODES) {
+  for (const mode of Object.keys(sets)) {
     const line = math.lineReturn(sets[mode]);
-    console.log(`${mode.padEnd(5)} lengths ${sets[mode].map((s) => s.length).join(',')} | line return ${pct(line.rtp)} | spins that win ${pct(math.spinHitRate(sets[mode], 100000))} | per spin: wilds ${perSpin(mode, 'WILD')}, multipliers ${perSpin(mode, 'CASH')}, scatters ${perSpin(mode, 'BONUS')}`);
+    console.log(`${mode.padEnd(8)} lengths ${sets[mode].map((s) => s.length).join(',')} | line return ${pct(line.rtp)} | spins that win ${pct(math.spinHitRate(sets[mode], 100000))} | per spin: wilds ${perSpin(mode, 'WILD')}, multipliers ${perSpin(mode, 'CASH')}, scatters ${perSpin(mode, 'BONUS')}`);
   }
-  const trigger = Object.values(math.triggerChances(sets.base)).reduce((a, b) => a + b, 0);
+  const gaps = math.triggerGaps();
+  const trigger = 1 / gaps.mean;
   const hp = ['BOSS', 'SOLDIER', 'ARCHITECT', 'HACKER', 'AGENT'];
   const flat = sets.base.flat();
   const natural = Object.values(math.naturalTriggerChances(sets.base)).reduce((a, b) => a + b, 0);
-  console.log(`base  high paying share ${pct(flat.filter((s) => hp.includes(s)).length / flat.length)} | feature every ${(1 / trigger).toFixed(1)} spins on average (reels alone: 1 in ${(1 / natural).toFixed(0)})`);
+  const onRich = Object.values(math.naturalTriggerChances(sets.baseRich)).reduce((a, b) => a + b, 0);
+  console.log(`base  return ${pct(math.baseReturn())} over both reel sets | high paying share ${pct(flat.filter((s) => hp.includes(s)).length / flat.length)}`);
+  console.log(`base  feature every ${gaps.mean.toFixed(1)} spins on average | base reels alone 1 in ${(1 / natural).toFixed(0)}, rich reels ${pct(onRich)} | ${pct(gaps.rich)} of features start from the rich reels, drawn on ${pct(gaps.richSpins)} of spins`);
+  console.log(`base  two scatters without a trigger: 1 in ${(1 / gaps.twoScatters).toFixed(1)} spins | gaps: 10% under ${gaps.quantile(0.1)}, half between ${gaps.quantile(0.25)} and ${gaps.quantile(0.75)}, 10% over ${gaps.quantile(0.9)}, 1% over ${gaps.quantile(0.99)}`);
   console.log(`level 2 reached in ${pct(math.chanceOfLevel2(sets.base, sets.fs1))} of features`);
   const features = Number((process.argv.find((a) => a.startsWith('--features=')) || '').split('=')[1]) || 300000;
   const sim = math.simulateFeatures(features, 11);

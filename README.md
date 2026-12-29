@@ -11,7 +11,7 @@ BONUS is the scatter and counts anywhere on the reels.
 
 - Base game: 3 / 4 / 5 scatters start level 1 with 10 / 12 / 15 spins.
 - Level 1: 3 / 4 / 5 scatters start level 2 with 6 / 8 / 10 spins.
-- Level 2: 3 scatters start level 3 with 4 spins (the only amount level 3 is entered with).
+- Level 2: 3 scatters start level 3 with 3 spins (the only amount level 3 is entered with).
 - Where the scatter can land: every reel in the base game and on level 1; reels 1, 3 and 5
   on level 2; reel 3 only on level 3.
 - Retriggers:
@@ -55,19 +55,21 @@ the rules the game relies on (known symbols, never two scatters in view on a ree
 from the current reel sets and paytable. `npm run constraints` prints them all (about a
 minute, because the free spins return is simulated); `npm test` checks the exact ones.
 
-- Base game: free spins trigger on average once every 100 to 120 spins.
-- Base game: gaps between features are even. The reels alone start free spins about once in
-  270 spins; on top of that a dry spell guarantee forces three scatters on a spin drawn
-  evenly between 90 and 210 paid spins after the last feature (`TRIGGER_GUARANTEE` in the
-  config). No gap is longer than 210 spins and at most 10% are under 25.
+- Base game: free spins trigger on average once every 150 to 170 spins, so that the
+  average feature is worth about 95x bet and buying it for 100x is a fair price.
+- Base game: every spin is an independent draw, never a forced result. About 8% of
+  spins (`RICH_REELS.chance` in the config) are drawn from scatter-rich reels
+  (`baseRich`), the rest from the ordinary reels, whatever happened before. The ordinary
+  reels start free spins about once in 1,200 spins; the rich reels bring most of the
+  features and, far more often, two scatters with their anticipation.
 - Base game reels: mostly low paying symbols, high paying at most a quarter of the reel.
-- Base game returns 60%.
-- Free spins return 35%.
+- Base game returns 35%.
+- Free spins return 60%.
 - Level 2 is reached in about 40% of features, level 3 in 2 to 3%.
 - Level 2: one multiplier symbol lands per spin on average.
-- About 6 in 10 level 1 spins and a quarter of level 2 spins win (before any sticky wilds).
+- About 2 in 3 level 1 spins and a quarter of level 2 spins win (before any sticky wilds).
   Level 1 is the collector: it pays often and carries the multiplier and sticky wilds won above.
-- Level 3: one wild lands per spin on average.
+- Level 3: one wild lands per spin on average, before any are locked.
 - A round (paid spin plus its free spins) pays at most 20,000 times the bet. When the free
   spins reach the cap they pay up to it and end at once with a "Max win" dialog.
 
@@ -87,24 +89,66 @@ How the current design meets the constraints:
   often, while reels 4 and 5 are an even mix, so longer wins stay rare. J, Q, K and A
   pay less than before (three of a kind 2, 2, 3, 3 line bets) to keep those frequent
   wins small.
-- Level 3 wilds are on reels 3, 4 and 5 only. A line still needs a real pair on reels 1
-  and 2, which keeps sticky wilds from paying on every line.
+- Level 3 wilds are not on the reel strips: each reel lands one with a chance of 10%, 20%,
+  20%, 25% and 25% (reels 1 to 5), less 5 points for every sticky wild already on that reel.
 - Base game wilds sit mostly on reels 1 to 3, which makes up for the lower letter pays.
+
+## Players and admin page
+
+Every browser tab is its own player with its own balance (the player id is kept in the
+tab's session storage, so a reload stays the same player). The game shows the player's
+short name and the math version in the top left corner. Players live in memory and are
+gone when the server restarts.
+
+`http://localhost:3000/admin` is the admin page (prototype: no login):
+
+- Players: name and id, state, balance, paid rounds, free spins won, features bought,
+  bet, won, RTP, math version of the last round, last activity. Refreshes by itself.
+- Top up: adds an amount to a player's balance; the game picks it up within a few seconds.
+- Math version: picks the version used for every round started from now on. Versions are
+  listed in `server/game/mathVersions.js`. A feature in progress finishes on the version it
+  started with.
+
+Math versions:
+
+- `v1`: level 2 builds the persistent multiplier, level 3 collects sticky wilds.
+- `v2`: the two swapped. Level 2 collects sticky wilds (reel set `fs2b`), level 3 builds the
+  persistent multiplier (`fs3b`). About 0.6 wilds land per level 2 spin and 0.85 multiplier
+  symbols per level 3 spin. Awards, retriggers, scatter reels, paytable and base game are
+  the same. Not calibrated yet.
+
+- `v3`: fast gems, level mechanics as `v1`. The base game works as in `v1` (scatters on
+  all five reels, 3 / 4 / 5 start level 1 with 10 / 12 / 15 spins), with the silver gem as
+  the scatter. In free spins the gems are on reel 5 only and one is enough: gold adds 5
+  spins to level 1, diamond 3 to level 2, emerald 1 to level 3 (emerald only on levels 2
+  and 3). A gem
+  for the level above moves the game up; otherwise its spins go on that level's counter.
+  No level dialogs: the gem shows a message in the middle of the reels and the new scene
+  comes in over 0.5 s while the next spin is under way. Reel sets `baseG`, `baseRichG`,
+  `fs1g`, `fs2g`, `fs3g`. Not calibrated yet.
+- `v4`: fast gems with the level mechanics of `v2` (`fs2gb`, `fs3gb`). Not calibrated yet.
+
+The gem art is cut from `inbox/symbol_reelception.png` (four materials, one look per
+mode). With cheats on, keys 1, 2 and 3 force gold, diamond and emerald in free spins of a
+gem version; in its base game keys 1 to 5 force that many silver, as usual.
+
+`node scripts/simulate.js fs --math=v2` and `node scripts/buy_value.js --math=v2` measure a
+version; the design constraints check `v1`.
 
 ## Buy bonus
 
-The Buy bonus button opens three cards, priced in bets (placeholder prices, not
-calculated yet). Buying plays one spin on the previous base background that lands three
-scatters and starts the feature.
+The Buy bonus button opens three cards, priced in bets at about 95% return (measure
+with `node scripts/buy_value.js`). Buying plays one spin on the previous base background,
+drawn from the scatter-rich base reels until it shows a trigger, so it starts with 3, 4
+or 5 scatters like a feature won on those reels.
 
-1. Free spins (80x): starts level 1.
-2. Level 2 guaranteed (200x): level 2 is triggered before half of level 1 is played.
-3. Level 3 guaranteed (500x): as 2, and level 3 is triggered before half of level 2 is played.
+1. Free spins (100x): starts level 1. Worth about 95x on average.
+2. Level 2 guaranteed (245x): level 2 is triggered during level 1.
+3. Level 3 guaranteed (775x): as 2, and level 3 is triggered during level 2.
 
-A guaranteed level is forced on a spin drawn at random from the first half of the level
-below, unless it comes by itself sooner.
-
-## Autoplay
+A guaranteed level comes by itself or is forced. The chance that a spin is forced rises
+in a straight line from 0 on the first spin of the level below to certain on its last
+spin, so the level-up can come at any point and is never missed.
 
 While autoplay is on, a counter next to the button shows how many spins it has played.
 

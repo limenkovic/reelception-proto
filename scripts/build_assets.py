@@ -81,6 +81,13 @@ LP_SCALE = 1.04  # this sheet is drawn slightly smaller than symbols_all.png
 
 SYMBOL_CANVAS = 368
 
+# symbol_reelception.png: the scatter of the gem math versions in four materials
+# (columns) and, like the letters, one look per mode (rows).
+GEM_NAMES = ["silver", "gold", "diamond", "emerald"]
+GEM_ROWS = [(17, 292), (330, 609), (645, 923), (958, 1235)]
+GEM_COLS = [(40, 310), (342, 612), (644, 915), (946, 1220)]
+GEM_ALPHA_FLOOR = 150  # the sheet has a faint coloured fringe; anything fainter is dropped
+
 # Dialog frames, source -> output. They come on solid magenta and in slightly
 # different sizes, so each is keyed, trimmed and centred on the same canvas.
 DIALOGS = {
@@ -197,6 +204,17 @@ def build_symbols():
             cut_symbol(lp, left, top, right, bottom, out_dir / folder / f"{name}.png", LP_SCALE)
 
 
+def build_gems():
+    """Cuts the gem scatters: one per material and mode, on the shared symbol canvas."""
+    sheet = Image.open(INBOX / "symbol_reelception.png").convert("RGBA")
+    alpha = sheet.getchannel("A").point(lambda a: 0 if a < GEM_ALPHA_FLOOR else a)
+    sheet.putalpha(alpha)
+    out_dir = OUT / "symbols"
+    for folder, (top, bottom) in zip(LP_FOLDERS, GEM_ROWS):
+        for name, (left, right) in zip(GEM_NAMES, GEM_COLS):
+            cut_symbol(sheet, left, top, right, bottom, out_dir / folder / f"{name}.png")
+
+
 def key_out_magenta(im):
     """Turns the magenta backdrop transparent, with a soft edge and no pink fringe."""
     rgb = im.convert("RGB").tobytes()
@@ -240,5 +258,6 @@ if __name__ == "__main__":
     for source, target in BACKGROUNDS.items():
         build_background(source, target)
     build_symbols()
+    build_gems()
     build_dialogs()
     copy_themes()
