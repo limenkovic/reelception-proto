@@ -37,6 +37,35 @@ const GEMS = {
   },
 };
 
+// Freeze versions (5 and 6). Gems as above (silver in the base game, the others on
+// reel 5 in free spins), but the levels' features only build up when a gem freezes
+// what is on the board:
+//   GOLD     adds its spins to the level being played.
+//   DIAMOND  on level 1 starts level 2 with its spins; on any level it freezes the
+//            level 2 feature from the board.
+//   EMERALD  (levels 2 and 3 only) on level 2 starts level 3 with its spins; on any
+//            level it freezes the level 3 feature from the board.
+// A diamond or emerald with nothing new to freeze in view does nothing at all. One
+// that freezes again on its own level (diamond on 2, emerald on 3) also adds `again`
+// spins there.
+// `freeze` says what each level's feature is: 'multipliers' adds the multipliers in
+// view to the persistent multiplier, 'wilds' makes the wilds in view sticky. A level's
+// frozen feature lasts while that level is open and is reset when it ends.
+const freezeGems = (freeze) => ({
+  start: { symbol: 'SILVER' },
+  freeze,
+  symbols: {
+    GOLD: { spins: 3 },
+    DIAMOND: { level: 2, spins: 3, again: 1 },
+    EMERALD: { level: 3, spins: 3, again: 1 },
+  },
+});
+// The levels themselves add nothing between freezes.
+const FREEZE_RULES = { 1: {}, 2: {}, 3: {} };
+// Free spins start more often in these versions: about 1 spin in 125.
+const FREEZE_RICH_CHANCE = 0.1055;
+const freezeSets = (suffix) => ({ base: 'baseG', baseRich: 'baseRichG', fs1: `fs1${suffix}`, fs2: `fs2${suffix}`, fs3: `fs3${suffix}` });
+
 const VERSIONS = [
   {
     id: 'v1',
@@ -71,6 +100,28 @@ const VERSIONS = [
       gems: GEMS,
       rules: SWAPPED_RULES,
       reelSets: { base: 'baseG', baseRich: 'baseRichG', fs1: 'fs1g', fs2: 'fs2gb', fs3: 'fs3gb' },
+    },
+  },
+  {
+    id: 'v5',
+    name: 'Version 5',
+    description: 'Freeze gems: gold +3 spins on the current level; diamond opens level 2 and freezes the multipliers in view into the persistent multiplier; emerald opens level 3 and freezes the wilds in view as sticky. A level\'s freezes are reset when it ends.',
+    overrides: {
+      gems: freezeGems({ 2: 'multipliers', 3: 'wilds' }),
+      rules: FREEZE_RULES,
+      richChance: FREEZE_RICH_CHANCE,
+      reelSets: freezeSets('h'),
+    },
+  },
+  {
+    id: 'v6',
+    name: 'Version 6',
+    description: 'Freeze gems, features swapped: diamond opens level 2 and freezes the wilds in view as sticky; emerald opens level 3 and freezes the multipliers in view into the persistent multiplier.',
+    overrides: {
+      gems: freezeGems({ 2: 'wilds', 3: 'multipliers' }),
+      rules: FREEZE_RULES,
+      richChance: FREEZE_RICH_CHANCE,
+      reelSets: freezeSets('i'),
     },
   },
 ];

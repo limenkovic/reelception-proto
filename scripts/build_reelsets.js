@@ -96,9 +96,36 @@ Object.assign(DESIGN, {
   fs3gb: onReelFive(DESIGN.fs3b, UPPER_GEMS),
 });
 
+// Freeze versions (math versions 5 and 6): every level carries wilds and multipliers,
+// since a gem can freeze either feature from the board of any level.
+const withAtLeast = (design, least) => design.map((counts) => {
+  const out = { ...counts };
+  for (const [symbol, n] of Object.entries(least)) out[symbol] = Math.max(out[symbol] || 0, n);
+  return out;
+});
+// The gems' frequency sets what a feature is worth, and it differs between the two
+// versions, so each has its own reels: `pad` symbols more (or fewer) of the commonest
+// symbol on reel 5 make the gems rarer (or more frequent).
+const FREEZE_GEMS = 2;
+const padReelFive = (design, pad) => design.map((counts, i) => {
+  if (i !== 4 || !pad) return counts;
+  const [most] = Object.entries(counts).sort((x, y) => y[1] - x[1])[0];
+  return { ...counts, [most]: counts[most] + pad };
+});
+const freezeSets = (suffix, pad) => ({
+  [`fs1${suffix}`]: padReelFive(withAtLeast(onReelFive(DESIGN.fs1, { GOLD: FREEZE_GEMS, DIAMOND: FREEZE_GEMS }), { CASH: 2 }), pad),
+  [`fs2${suffix}`]: padReelFive(withAtLeast(onReelFive(DESIGN.fs2, { GOLD: FREEZE_GEMS, DIAMOND: FREEZE_GEMS, EMERALD: FREEZE_GEMS }), { WILD: 2 }), pad),
+  [`fs3${suffix}`]: padReelFive(withAtLeast(onReelFive(DESIGN.fs2, { GOLD: FREEZE_GEMS, DIAMOND: FREEZE_GEMS, EMERALD: FREEZE_GEMS }), { WILD: 2 }), pad),
+});
+const PAD_V5 = -3;
+const PAD_V6 = 9;
+Object.assign(DESIGN, freezeSets('h', PAD_V5), freezeSets('i', PAD_V6));
+
+
 const SEEDS = {
   base: 1000, baseRich: 1500, fs1: 2000, fs2: 3000, fs3: 4000, fs2b: 5000, fs3b: 6000,
   baseG: 1000, baseRichG: 1500, fs1g: 2000, fs2g: 3000, fs3g: 4000, fs2gb: 5000, fs3gb: 6000,
+  fs1h: 2100, fs2h: 3100, fs3h: 4100, fs1i: 2100, fs2i: 3100, fs3i: 4100,
 };
 
 function build() {

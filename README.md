@@ -128,6 +128,19 @@ Math versions:
   `fs1g`, `fs2g`, `fs3g`. Not calibrated yet.
 - `v4`: fast gems with the level mechanics of `v2` (`fs2gb`, `fs3gb`). Not calibrated yet.
 
+- `v5`: freeze gems. Base game and fast flow as `v3`. The levels add nothing by
+  themselves; features build up only when a gem freezes what is on the board. Gold adds 3
+  spins to the level being played. Diamond on level 1 starts level 2 with 3 spins, and
+  wherever it lands it adds the multipliers in view to the persistent multiplier. Emerald
+  (levels 2 and 3 only) on level 2 starts level 3 with 3 spins, and wherever it lands it
+  makes the wilds in view sticky. What a level froze is reset when that level ends (back
+  from level 3 the level 2 freezes stay). A diamond or emerald with nothing new to freeze
+  in view does nothing. Freezing again on its own level (diamond on 2, emerald on 3) also
+  adds 1 spin there. Free spins start 1 spin in 125 and a feature is worth about 95x (buy
+  price 100x). Reel sets `fs1h`, `fs2h`, `fs3h`.
+- `v6`: as `v5` with the features swapped: diamond freezes wilds, emerald multipliers.
+  Reel sets `fs1i`, `fs2i`, `fs3i`.
+
 The gem art is cut from `inbox/symbol_reelception.png` (four materials, one look per
 mode). With cheats on, keys 1, 2 and 3 force gold, diamond and emerald in free spins of a
 gem version; in its base game keys 1 to 5 force that many silver, as usual.

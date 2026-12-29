@@ -13,7 +13,7 @@ test('math versions: v1 is the default, an unknown id is refused', () => {
   assert.equal(mathVersions.current().id, 'v1');
   assert.equal(mathVersions.select('nope'), null);
   assert.equal(mathVersions.current().id, 'v1');
-  assert.deepEqual(mathVersions.list().map((v) => v.id), ['v1', 'v2', 'v3', 'v4']);
+  assert.deepEqual(mathVersions.list().map((v) => v.id), ['v1', 'v2', 'v3', 'v4', 'v5', 'v6']);
 });
 
 test('math v2 swaps the mechanics of levels 2 and 3 and nothing else', () => {
@@ -128,6 +128,72 @@ test('gem versions: a bought guarantee lands the gem for the next level by the l
         st = spin.freeSpins;
       }
       assert.ok(reached.has(2) && reached.has(3), `${math} seed ${seed}: reached ${[...reached]}`);
+    }
+  }
+});
+
+test('freeze versions: gold adds 3 to the current level, diamond and emerald open their level and freeze', () => {
+  const { afterFreeSpin } = require('../server/game/freeSpins');
+  const base = { counters: [5, 2], multiplier: 7, stickyWilds: [[0, 0]], totalWin: 0, bet: 100, math: 'v5' };
+  assert.deepEqual(afterFreeSpin(base, 1, 0, ['GOLD']).freeSpins.counters, [5, 4]);
+  assert.deepEqual(afterFreeSpin(base, 1, 0, ['DIAMOND']).freeSpins.counters, [5, 2]); // freezing again: +1 spin
+  assert.equal(afterFreeSpin({ ...base, counters: [5, 2, 2] }, 1, 0, ['DIAMOND']).feature.type, 'freeze'); // on level 3: freeze only
+  assert.deepEqual(afterFreeSpin(base, 1, 0, ['EMERALD']).freeSpins.counters, [5, 1, 3]);
+  assert.deepEqual(afterFreeSpin({ ...base, counters: [5] }, 1, 0, ['DIAMOND']).freeSpins.counters, [4, 3]);
+});
+
+test('freeze versions: a level takes its freezes with it when it ends', () => {
+  const { afterFreeSpin } = require('../server/game/freeSpins');
+  const state = { counters: [5, 2, 1], multiplier: 7, stickyWilds: [[0, 0]], totalWin: 0, bet: 100, math: 'v5' };
+  const back2 = afterFreeSpin(state, 0, 0, []).freeSpins; // level 3 ends: wilds go, multiplier stays
+  assert.deepEqual([back2.counters, back2.multiplier, back2.stickyWilds], [[5, 2], 7, []]);
+  const back1 = afterFreeSpin({ ...back2, counters: [5, 1] }, 0, 0, []).freeSpins;
+  assert.deepEqual([back1.counters, back1.multiplier], [[5], 0]);
+  const v6 = afterFreeSpin({ ...state, math: 'v6' }, 0, 0, []).freeSpins; // swapped: multiplier goes
+  assert.deepEqual([v6.multiplier, v6.stickyWilds], [0, [[0, 0]]]);
+});
+
+test('freeze versions: a diamond freezes the feature from the board', () => {
+  const { playFreeSpin } = require('../server/game/freeSpins');
+  const rng = (n) => Math.floor(Math.random() * n);
+  const board = (grid) => { grid.forEach((c) => c.fill('J')); grid[0][0] = 'WILD'; grid[1][1] = 'CASH'; grid[2][2] = 'WILD'; grid[4][0] = 'DIAMOND'; };
+  const start = (math) => ({ counters: [5], multiplier: 0, stickyWilds: [], totalWin: 0, bet: 100, math });
+  const five = playFreeSpin(start('v5'), rng, board);
+  assert.equal(five.gem.freeze, 'multipliers');
+  assert.equal(five.freeSpins.multiplier, five.multipliers[0].value);
+  assert.deepEqual(five.freeSpins.stickyWilds, []);
+  assert.deepEqual(five.freeSpins.counters, [4, 3]);
+  const six = playFreeSpin(start('v6'), rng, board);
+  assert.deepEqual(six.freeSpins.stickyWilds, [[0, 0], [2, 2]]);
+  assert.equal(six.freeSpins.multiplier, 0);
+  // No freeze without a gem, even on the levels that have the feature.
+  const plain = playFreeSpin({ ...start('v6'), counters: [5, 3] }, rng, (grid) => { board(grid); grid[4][0] = 'J'; });
+  assert.deepEqual(plain.freeSpins.stickyWilds, []);
+});
+
+test('freeze versions: a gem with nothing to freeze does nothing', () => {
+  const { playFreeSpin } = require('../server/game/freeSpins');
+  const rng = (n) => Math.floor(Math.random() * n);
+  const board = (grid) => { grid.forEach((c) => c.fill('J')); grid[0][0] = 'WILD'; grid[4][0] = 'DIAMOND'; };
+  const state = { counters: [5], multiplier: 0, stickyWilds: [], totalWin: 0, bet: 100, math: 'v5' };
+  const idle = playFreeSpin(state, rng, board); // v5: diamond wants multipliers, none in view
+  assert.equal(idle.gem, null);
+  assert.deepEqual(idle.freeSpins.counters, [4]);
+  // v6: the only wild in view is sticky already
+  const stuck = playFreeSpin({ ...state, math: 'v6', counters: [5, 2], stickyWilds: [[0, 0]] }, rng, board);
+  assert.equal(stuck.gem, null);
+  assert.deepEqual(stuck.freeSpins.counters, [5, 1]);
+});
+
+test('freeze versions: a bought guarantee lands a gem that has something to freeze', () => {
+  const { playFreeSpin, afterBaseSpin } = require('../server/game/freeSpins');
+  const rng = (n) => Math.floor(Math.random() * n);
+  for (const math of ['v5', 'v6']) {
+    for (let i = 0; i < 200; i++) {
+      let st = afterBaseSpin(3, 100, 0, [2], rng, math).freeSpins;
+      let reached = false;
+      while (st && !reached) { st = playFreeSpin(st, rng).freeSpins; reached = Boolean(st) && st.counters.length >= 2; if (st && st.counters.length === 1 && st.counters[0] === 0) break; }
+      assert.ok(reached, `${math} level 2 reached`);
     }
   }
 });

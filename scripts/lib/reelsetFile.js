@@ -23,6 +23,12 @@ const TITLES = {
   fs3g: 'Math version 3, level 3 (sticky wilds): gold, diamond and emerald on reel 5.',
   fs2gb: 'Math version 4, level 2 (sticky wilds): gold, diamond and emerald on reel 5.',
   fs3gb: 'Math version 4, level 3 (persistent multiplier): gold, diamond and emerald on reel 5.',
+  fs1h: 'Math version 5 (freeze gems), level 1: wilds and multipliers on every reel; gold and diamond on reel 5.',
+  fs2h: 'Math version 5, level 2: wilds and multipliers on every reel; gold, diamond and emerald on reel 5.',
+  fs3h: 'Math version 5, level 3: as level 2.',
+  fs1i: 'Math version 6 (freeze gems, swapped), level 1: as version 5 with the gems a little rarer.',
+  fs2i: 'Math version 6, level 2.',
+  fs3i: 'Math version 6, level 3.',
 };
 
 function formatStrip(strip) {

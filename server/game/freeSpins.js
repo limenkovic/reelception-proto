@@ -24,7 +24,7 @@ const { FREE_SPINS, MAX_WIN, WILD, MULTIPLIER, MULTIPLIER_VALUES, PAYLINES } = c
 //   played       { level: spins played on that level so far }.
 //
 // The multiplier and sticky wilds are kept for the rest of the feature, whichever
-// level is played next. Nothing here touches the wallet.
+// level is played next (freeze versions: until the level that froze them ends). Nothing here touches the wallet.
 
 function currentLevel(state) {
   return state ? state.counters.length : 0;
@@ -130,11 +130,27 @@ function landWilds(grid, rules, stickyWilds, rng) {
   }
 }
 
+// Freeze versions: how much there is to freeze on this board - multiplier symbols, or
+// wilds that are not sticky yet.
+function freezable(grid, what, stickyWilds) {
+  if (what === 'multipliers') return engine.findSymbol(grid, MULTIPLIER).length;
+  return engine.findSymbol(grid, WILD).filter(([reel, row]) => !stickyWilds.some(([r, w]) => r === reel && w === row)).length;
+}
+
 // Gem versions: { symbol, level, spins } for the gem in view that counts on the level
 // played, or null.
 function gemAward(math, level, scatterSymbols) {
   const gems = mathVersions.gemsFor(math);
   if (!gems) return null;
+  if (gems.freeze) {
+    const symbol = scatterSymbols.find((s) => gems.symbols[s]);
+    if (!symbol) return null;
+    const gem = gems.symbols[symbol];
+    // Gold: spins for the level played. The others: spins only when they open their level.
+    if (!gem.level) return { symbol, level, spins: gem.spins };
+    const spins = gem.level === level + 1 ? gem.spins : (gem.level === level ? gem.again || 0 : 0);
+    return { symbol, level: gem.level, spins, freeze: gems.freeze[gem.level] };
+  }
   const symbol = scatterSymbols.find((s) => gems.symbols[s] && gems.symbols[s].level <= level + 1);
   return symbol ? { symbol, ...gems.symbols[symbol] } : null;
 }
@@ -161,12 +177,28 @@ function playFreeSpin(state, rng = engine.defaultRng, tweak = null) {
       const gems = mathVersions.gemsFor(state.math);
       // Scatters in view that count towards the next level (a sticky wild hides one).
       const found = engine.findScatters(grid);
-      const natural = found.positions.filter(([reel, row], i) => !covered(reel, row)
+      const what = gems && gems.freeze && gems.freeze[level + 1];
+      const live = grid.map((column, reel) => column.map((s, row) => (covered(reel, row) ? WILD : s)));
+      const active = !what || freezable(live, what, state.stickyWilds) > 0;
+      const natural = !active ? 0 : found.positions.filter(([reel, row], i) => !covered(reel, row)
         && (!gems || (gems.symbols[found.symbols[i]] || {}).level === level + 1)).length;
       const need = gems ? 1 : Math.min(...Object.keys(FREE_SPINS.awards[level + 1]).map(Number));
       const boost = guaranteeBoost(played[level], span, state.counters[state.counters.length - 1] === 1);
       if (natural < need && boost > 0 && (boost >= 1 || rng(1e6) / 1e6 < boost)) {
         forced = forceScatters(grid, level, state.stickyWilds, rng, state.math);
+        // Freeze versions: the forced gem needs something to freeze, or it does nothing.
+        if (!active) {
+          const symbol = what === 'multipliers' ? MULTIPLIER : WILD;
+          const cells = [];
+          for (let reel = 0; reel < grid.length - 1; reel++) {
+            for (let row = 0; row < grid[reel].length; row++) if (!covered(reel, row)) cells.push([reel, row]);
+          }
+          if (cells.length) {
+            const [reel, row] = cells[rng(cells.length)];
+            grid[reel][row] = symbol;
+            forced.push([reel, row, symbol]);
+          }
+        }
       }
     }
   }
@@ -200,12 +232,29 @@ function playFreeSpin(state, rng = engine.defaultRng, tweak = null) {
   const room = roomUnderCap(state);
   const capped = totalWin >= room;
   if (capped) totalWin = room;
-  const multiplier = won && rules.persistMultipliers ? state.multiplier + fromSymbols : state.multiplier;
+  let multiplier = won && rules.persistMultipliers ? state.multiplier + fromSymbols : state.multiplier;
 
   const scatters = engine.findScatters(grid);
+  // Freeze versions: a diamond or emerald freezes its level's feature from this board,
+  // for the spins that follow.
+  let gem = gemAward(state.math, level, scatters.symbols);
+  let counting = scatters.symbols; // gems that act; one with nothing to freeze does not
+  if (gem && gem.freeze && !freezable(grid, gem.freeze, state.stickyWilds)) {
+    counting = counting.filter((s) => s !== gem.symbol);
+    gem = null;
+  }
+  if (gem && gem.freeze === 'multipliers') {
+    gem.frozen = fromSymbols;
+    multiplier += fromSymbols;
+  } else if (gem && gem.freeze === 'wilds') {
+    const locked = new Set(state.stickyWilds.map(([reel, row]) => `${reel},${row}`));
+    newStickyWilds = engine.findSymbol(grid, WILD).filter(([reel, row]) => !locked.has(`${reel},${row}`));
+    stickyWilds = state.stickyWilds.concat(newStickyWilds);
+    gem.frozen = newStickyWilds.length;
+  }
   const outcome = capped
     ? { freeSpins: null, feature: { type: 'end', level, totalWin: state.totalWin + totalWin, capped: true } }
-    : afterFreeSpin({ ...state, multiplier, stickyWilds, played }, scatters.count, totalWin, scatters.symbols);
+    : afterFreeSpin({ ...state, multiplier, stickyWilds, played }, scatters.count, totalWin, counting);
 
   // A guaranteed level has been reached (forced or by itself): it needs no more
   // forcing, and the next guaranteed level starts its own count.
@@ -230,7 +279,7 @@ function playFreeSpin(state, rng = engine.defaultRng, tweak = null) {
     multiplier: { persistentBefore: state.multiplier, fromSymbols, applied, persistent: multiplier },
     stickyWilds,
     newStickyWilds,
-    gem: gemAward(state.math, level, scatters.symbols), // gem versions: what the gem in view gave
+    gem, // gem versions: what the gem in view gave
     freeSpins: outcome.freeSpins,
     feature: outcome.feature,
   };
@@ -252,7 +301,23 @@ function afterFreeSpin(state, scatterCount, win, scatterSymbols = []) {
     // game up when that is the level above.
     const symbol = scatterSymbols.find((s) => gems.symbols[s]);
     const gem = symbol && gems.symbols[symbol];
-    if (gem && gem.level <= counters.length) {
+    if (gem && gems.freeze) {
+      // Freeze versions: gold adds to the level played; diamond and emerald give spins
+      // only when they open their level (the freeze itself is done in playFreeSpin).
+      if (!gem.level) {
+        counters[top] += gem.spins;
+        feature = { type: 'retrigger', level: counters.length, awarded: gem.spins, added: counters.map((_, i) => (i === top ? gem.spins : 0)), gem: symbol };
+      } else if (gem.level === counters.length + 1) {
+        counters.push(gem.spins);
+        feature = { type: 'levelUp', level: counters.length, awarded: gem.spins, gem: symbol };
+      } else if (gem.level === counters.length && gem.again) {
+        // Freezing again on its own level also adds spins there.
+        counters[top] += gem.again;
+        feature = { type: 'retrigger', level: counters.length, awarded: gem.again, added: counters.map((_, i) => (i === top ? gem.again : 0)), gem: symbol };
+      } else {
+        feature = { type: 'freeze', level: counters.length, gem: symbol };
+      }
+    } else if (gem && gem.level <= counters.length) {
       counters[gem.level - 1] += gem.spins;
       const added = counters.map((_, i) => (i === gem.level - 1 ? gem.spins : 0));
       feature = { type: 'retrigger', level: counters.length, awarded: added[top], added, gem: symbol };
@@ -283,6 +348,13 @@ function afterFreeSpin(state, scatterCount, win, scatterSymbols = []) {
   }
   if (counters.length < finishedLevel) {
     feature = { type: 'levelDown', level: counters.length, remaining: counters[counters.length - 1] };
+    // Freeze versions: what a level froze is reset when the level ends.
+    if (gems && gems.freeze) {
+      for (let ended = counters.length + 1; ended <= finishedLevel; ended++) {
+        if (gems.freeze[ended] === 'multipliers') next.multiplier = 0;
+        if (gems.freeze[ended] === 'wilds') next.stickyWilds = [];
+      }
+    }
   }
   return { freeSpins: next, feature };
 }

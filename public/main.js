@@ -603,7 +603,12 @@ function flashMessage(text) {
 }
 
 function gemText(gem) {
-  return `+${gem.spins} level ${gem.level} ${gem.spins === 1 ? 'spin' : 'spins'}`;
+  const parts = [];
+  if (gem.spins) parts.push(`+${gem.spins} level ${gem.level} ${gem.spins === 1 ? 'spin' : 'spins'}`);
+  // Freeze versions: what the gem froze from the board.
+  if (gem.freeze === 'multipliers') parts.push(gem.frozen ? `x${gem.frozen} frozen` : 'No multiplier to freeze');
+  if (gem.freeze === 'wilds') parts.push(gem.frozen ? `${gem.frozen} ${gem.frozen === 1 ? 'wild' : 'wilds'} frozen` : 'No wild to freeze');
+  return parts.join(' · ');
 }
 
 // Gem versions: the scene of a new level is held back and comes in over
@@ -852,6 +857,13 @@ async function runFreeSpins() {
       }
       if (result.freeSpins.level !== result.level) state.heldMode = `fs${result.level}`;
       state.freeSpins = result.freeSpins;
+      if (state.config.freeSpins.gems.freeze) {
+        // Freeze versions: what was frozen shows now; a level that ended takes its
+        // freezes with it.
+        state.persistent = result.freeSpins.multiplier;
+        state.sticky = result.freeSpins.stickyWilds;
+        renderBonuses();
+      }
       renderMode();
       if (result.gem) {
         bumpBanner();
@@ -996,7 +1008,13 @@ function openInfoPanel() {
   const gemRules = cfg.freeSpins.gems;
   if (gemRules) {
     special(gemRules.start.symbol, 'Silver', `Base game. Counts anywhere on the reels; ${range(cfg.freeSpins.awards[1])} spins start free spins on level 1. Pays nothing itself.`);
-    for (const [symbol, gem] of Object.entries(gemRules.symbols)) {
+    const frozen = { multipliers: 'adds the multipliers in view to a multiplier that stays', wilds: 'makes the wilds in view sticky' };
+    for (const [symbol, gem] of Object.entries(gemRules.freeze ? gemRules.symbols : {})) {
+      special(symbol, cfg.symbols[symbol].name, !gem.level
+        ? `Free spins, reel 5 only. Adds ${gem.spins} spins to the level being played.`
+        : `Free spins, reel 5 only${gem.level === 3 ? ', on levels 2 and 3' : ''}. On level ${gem.level - 1} it starts level ${gem.level} with ${gem.spins} spins. Wherever it lands it ${frozen[gemRules.freeze[gem.level]]} until level ${gem.level} ends.`);
+    }
+    for (const [symbol, gem] of Object.entries(gemRules.freeze ? {} : gemRules.symbols)) {
       special(symbol, cfg.symbols[symbol].name, `Free spins, reel 5 only${gem.level === 3 ? ', on levels 2 and 3' : ''}. Adds ${gem.spins} ${gem.spins === 1 ? 'spin' : 'spins'} to level ${gem.level}${gem.level > 1 ? ' and moves the game up to it from the level below' : ''}.`);
     }
   } else {
@@ -1017,9 +1035,14 @@ function openInfoPanel() {
   body.push(list([
     ...(gemRules ? [
       'In free spins one gem on reel 5 is enough: it acts the moment it lands, and levels change without a dialog while the next spin is under way.',
-      'Level 1: multipliers multiply the win of the spin they land on.',
-      `Level 2: ${mechanic(2)}`,
-      `Level 3: ${mechanic(3)}`,
+      ...(gemRules.freeze ? [
+        'Multipliers multiply the win of the spin they land on, together with the frozen multiplier.',
+        'What a level froze is reset when that level ends; coming back from level 3, the level 2 freezes stay.',
+      ] : [
+        'Level 1: multipliers multiply the win of the spin they land on.',
+        `Level 2: ${mechanic(2)}`,
+        `Level 3: ${mechanic(3)}`,
+      ]),
     ] : [
       `Base game: Bonus symbols start level 1 (${range(fs.awards[1])} spins).`,
       `Level 1: Bonus on every reel. ${fs.retrigger[1].scatters} add ${fs.retrigger[1].spins[0]} spin; ${range(fs.awards[2])} spins start level 2. Multipliers multiply the win of the spin they land on.`,
