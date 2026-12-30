@@ -96,36 +96,77 @@ Object.assign(DESIGN, {
   fs3gb: onReelFive(DESIGN.fs3b, UPPER_GEMS),
 });
 
-// Freeze versions (math versions 5 and 6): every level carries wilds and multipliers,
-// since a gem can freeze either feature from the board of any level.
-const withAtLeast = (design, least) => design.map((counts) => {
-  const out = { ...counts };
-  for (const [symbol, n] of Object.entries(least)) out[symbol] = Math.max(out[symbol] || 0, n);
-  return out;
-});
-// The gems' frequency sets what a feature is worth, and it differs between the two
-// versions, so each has its own reels: `pad` symbols more (or fewer) of the commonest
-// symbol on reel 5 make the gems rarer (or more frequent).
+// Freeze versions (math versions 5 and 6). A gem freezes one kind of symbol from the
+// board - wilds or multipliers - so each level is rich in what the gem that leads on
+// from it freezes: level 1 in the level 2 feature, level 2 in the level 3 feature,
+// level 3 in both. RICH symbols of a kind on every reel put about 1.5 in view per
+// spin: none on roughly 1 spin in 6, one or two most often, three or more now and
+// then. The other kind is kept at FEW per reel.
+// The gems' frequency sets what a feature is worth: `pad` symbols more (or fewer) of
+// the commonest symbol on reel 5 make the gems rarer (or more frequent).
 const FREEZE_GEMS = 2;
+const RICH = 5;
+const FEW = 2;
+const FREEZE_SYMBOL = { wilds: 'WILD', multipliers: 'CASH' };
 const padReelFive = (design, pad) => design.map((counts, i) => {
   if (i !== 4 || !pad) return counts;
   const [most] = Object.entries(counts).sort((x, y) => y[1] - x[1])[0];
   return { ...counts, [most]: counts[most] + pad };
 });
-const freezeSets = (suffix, pad) => ({
-  [`fs1${suffix}`]: padReelFive(withAtLeast(onReelFive(DESIGN.fs1, { GOLD: FREEZE_GEMS, DIAMOND: FREEZE_GEMS }), { CASH: 2 }), pad),
-  [`fs2${suffix}`]: padReelFive(withAtLeast(onReelFive(DESIGN.fs2, { GOLD: FREEZE_GEMS, DIAMOND: FREEZE_GEMS, EMERALD: FREEZE_GEMS }), { WILD: 2 }), pad),
-  [`fs3${suffix}`]: padReelFive(withAtLeast(onReelFive(DESIGN.fs2, { GOLD: FREEZE_GEMS, DIAMOND: FREEZE_GEMS, EMERALD: FREEZE_GEMS }), { WILD: 2 }), pad),
+// Level 1 is the entry stage and pays little: a mix where neighbouring reels seldom
+// match, and its wilds sit on the last reels, where they do least for the line wins.
+// Levels 2 and 3 are where a feature collects: the level 1 mix of the other versions,
+// which wins often, so what has been frozen gets used.
+// `two` and `three` are what the level 2 and level 3 gems freeze.
+const ENTRY_WILDS = { [RICH]: [2, 4, 6, 7, 7], [FEW]: [1, 2, 2, 2, 2] };
+function freezeSets(suffix, two, three, pad, auto = false) {
+  const other = (kind) => (kind === 'wilds' ? 'multipliers' : 'wilds');
+  const kinds = (rich, few) => ({ [FREEZE_SYMBOL[rich]]: RICH, [FREEZE_SYMBOL[other(rich)]]: few });
+  const level = (mix, counts, gems) => padReelFive(reels((i) => {
+    const { BONUS, WILD, CASH, ...symbols } = mix[i];
+    const own = typeof counts === 'function' ? counts(i) : counts;
+    return { ...symbols, ...own, ...(i === 4 ? gems : {}) };
+  }), pad);
+  // The gem that freezes again on its own level (diamond on 2, emerald on 3) has one more.
+  const upper = (again) => ({ GOLD: FREEZE_GEMS, DIAMOND: FREEZE_GEMS, EMERALD: FREEZE_GEMS, [again]: FREEZE_GEMS + 1 });
+  const entry = (i) => { const k = kinds(two, FEW); return { ...k, WILD: ENTRY_WILDS[k.WILD][i] }; };
+  // Auto-freeze versions: gold, and one emerald on levels 1 and 2 that opens the next.
+  if (auto) {
+    return {
+      [`fs1${suffix}`]: level(DESIGN.fs2, entry, { GOLD: 1, EMERALD: FREEZE_GEMS }),
+      [`fs2${suffix}`]: level(DESIGN.fs2, kinds(three, FEW), { GOLD: FREEZE_GEMS, EMERALD: FREEZE_GEMS }),
+      [`fs3${suffix}`]: level(DESIGN.fs2, kinds(three, RICH - 1), { GOLD: 1 }),
+    };
+  }
+  return {
+    [`fs1${suffix}`]: level(DESIGN.fs2, entry, { GOLD: FREEZE_GEMS - 1, DIAMOND: FREEZE_GEMS }),
+    [`fs2${suffix}`]: level(DESIGN.fs2, kinds(three, FEW), upper('DIAMOND')),
+    // Level 3 is short: one gold fewer, so it is seldom extended.
+    [`fs3${suffix}`]: level(DESIGN.fs2, kinds(three, RICH - 1), { ...upper('EMERALD'), GOLD: FREEZE_GEMS - 1 }),
+  };
+}
+const PAD_V5 = 6;
+const PAD_V6 = 0;
+Object.assign(DESIGN, freezeSets('h', 'multipliers', 'wilds', PAD_V5), freezeSets('i', 'wilds', 'multipliers', PAD_V6),
+  freezeSets('j', 'multipliers', 'wilds', 0, true), freezeSets('k', 'wilds', 'multipliers', 0, true));
+
+// Version 9: wilds and multipliers on every level, one emerald kind on levels 1 and 2.
+const bothLevel = (wilds, cash, gems) => reels((i) => {
+  const { BONUS, WILD, CASH, ...symbols } = DESIGN.fs2[i];
+  return { ...symbols, WILD: wilds[i], CASH: cash, ...(i === 4 ? gems : {}) };
 });
-const PAD_V5 = -3;
-const PAD_V6 = 9;
-Object.assign(DESIGN, freezeSets('h', PAD_V5), freezeSets('i', PAD_V6));
+Object.assign(DESIGN, {
+  fs1l: bothLevel([1, 2, 3, 3, 3], 3, { EMERALD: FREEZE_GEMS }),
+  fs2l: bothLevel([3, 3, 3, 3, 3], 3, { EMERALD: FREEZE_GEMS }),
+  fs3l: bothLevel([4, 4, 4, 4, 4], 4, {}),
+});
 
 
 const SEEDS = {
   base: 1000, baseRich: 1500, fs1: 2000, fs2: 3000, fs3: 4000, fs2b: 5000, fs3b: 6000,
   baseG: 1000, baseRichG: 1500, fs1g: 2000, fs2g: 3000, fs3g: 4000, fs2gb: 5000, fs3gb: 6000,
   fs1h: 2100, fs2h: 3100, fs3h: 4100, fs1i: 2100, fs2i: 3100, fs3i: 4100,
+  fs1j: 2200, fs2j: 3200, fs3j: 4200, fs1k: 2200, fs2k: 3200, fs3k: 4200, fs1l: 2300, fs2l: 3300, fs3l: 4300,
 };
 
 function build() {

@@ -141,6 +141,27 @@ Math versions:
 - `v6`: as `v5` with the features swapped: diamond freezes wilds, emerald multipliers.
   Reel sets `fs1i`, `fs2i`, `fs3i`.
 
+- `v7`: automatic freeze. As `v5`, but while a level is open its feature freezes by
+  itself on every spin (level 2: multipliers in view join the persistent multiplier;
+  level 3: wilds also stick). Gems: gold (+3 spins on the level played) and one emerald
+  on levels 1 and 2, which starts the next level with 3 spins and freezes that level's
+  feature from the board (nothing to freeze: it does nothing). Level 3 has only gold.
+  Reel sets `fs1j`, `fs2j`, `fs3j`. Not calibrated.
+- `v8`: as `v7` with the features swapped (`fs1k`, `fs2k`, `fs3k`). Not calibrated.
+
+- `v9`: one R. The base game gives 10 / 15 / 20 free spins. The levels have no feature of
+  their own and there is no gold: one emerald (levels 1 and 2) starts level 2 with 5
+  spins, then level 3 with 3, each time freezing the multipliers and the wilds in view.
+  Nothing freezes in between, and a level takes its freezes with it when it ends. Reel
+  sets `fs1l`, `fs2l`, `fs3l`. Not calibrated.
+
+- `v10`: as `v9`, but the emerald freezes only the wilds in view into the level above.
+  The multiplier is collected instead: on levels 2 and 3 the multipliers of every winning
+  spin join the persistent multiplier. Level 3 carries on from level 2's, and it is never
+  reset, also back on the lower levels. Uses the `v9` reels. Not calibrated.
+
+In `v7` to `v10` a multiplier is collected only from a winning spin.
+
 The gem art is cut from `inbox/symbol_reelception.png` (four materials, one look per
 mode). With cheats on, keys 1, 2 and 3 force gold, diamond and emerald in free spins of a
 gem version; in its base game keys 1 to 5 force that many silver, as usual.

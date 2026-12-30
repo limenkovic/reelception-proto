@@ -186,7 +186,9 @@ function forcedGrid(force, strips, stickyWilds = [], gems = null, level = 0) {
   return (grid) => {
     const scatter = gems ? gems.start.symbol : config.SCATTER;
     if (Number.isInteger(force.scatters) && gems && level > 0) {
-      const symbol = Object.keys(gems.symbols).find((gem) => (gems.symbols[gem].level || 1) === force.scatters);
+      // A gem that opens the next level, whichever it is, answers to keys 2 and 3.
+      const symbol = Object.keys(gems.symbols).find((gem) => (gems.symbols[gem].next
+        ? force.scatters >= 2 : (gems.symbols[gem].level || 1) === force.scatters));
       const reels = strips.map((strip, reel) => (strip.includes(symbol) ? reel : -1)).filter((r) => r >= 0);
       if (symbol && reels.length) {
         grid.forEach((column) => column.forEach((s, row) => { if (config.SCATTERS.includes(s)) column[row] = 'J'; }));

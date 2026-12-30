@@ -60,8 +60,48 @@ const freezeGems = (freeze) => ({
     EMERALD: { level: 3, spins: 3, again: 1 },
   },
 });
-// The levels themselves add nothing between freezes.
-const FREEZE_RULES = { 1: {}, 2: {}, 3: {} };
+// The levels themselves add nothing between freezes. Each shows its own range of
+// multiplier values ([value, weight]): x2-x10 on level 1, x5-x20 on level 2, x10-x100
+// on level 3.
+const FREEZE_RULES = {
+  1: { multiplierValues: [[2, 900], [3, 600], [4, 250], [5, 150], [8, 60], [10, 30]] },
+  2: { multiplierValues: [[5, 150], [8, 60], [10, 30], [15, 8], [20, 4]] },
+  3: { multiplierValues: [[10, 30], [15, 8], [20, 4], [25, 2], [50, 1], [75, 1], [100, 1]] },
+};
+// Auto-freeze versions (7 and 8): as the freeze versions, but a level's feature
+// freezes by itself on every spin while the level is open (on level 3 both do). There
+// is one gem besides gold: EMERALD (levels 1 and 2) starts the level above with its
+// spins and freezes that level's feature from the board; with nothing to freeze it
+// does nothing. Level 3 has only gold.
+const autoFreezeGems = (freeze) => ({
+  start: { symbol: 'SILVER' },
+  freeze,
+  auto: true,
+  multipliersNeedWin: true, // a multiplier is collected only from a winning spin
+  symbols: {
+    GOLD: { spins: 3 },
+    EMERALD: { next: true, spins: 3 },
+  },
+});
+
+// Version 9: the levels have no feature of their own. One gem (EMERALD, levels 1 and
+// 2) starts the next level - 5 spins on level 2, 3 on level 3 - and freezes both the
+// multipliers (of a winning spin) and the wilds in view. Nothing freezes in between,
+// and what a level froze is taken back when that level ends. No gold.
+const BOTH_GEMS = {
+  start: { symbol: 'SILVER' },
+  freeze: { 2: 'both', 3: 'both' },
+  multipliersNeedWin: true,
+  symbols: { EMERALD: { next: true, spins: { 2: 5, 3: 3 } } },
+};
+
+// Version 10: as version 9, but the emerald freezes only the wilds in view into the
+// level above (they go when that level ends). The multiplier is collected instead: on
+// levels 2 and 3 the multipliers of every winning spin join the persistent multiplier.
+// Level 3 carries on from what level 2 collected, and the multiplier is never reset:
+// it stays when play returns to a lower level, level 1 included.
+const COLLECT_GEMS = { ...BOTH_GEMS, gemKinds: ['wilds'], collect: true };
+
 // Free spins start more often in these versions: about 1 spin in 125.
 const FREEZE_RICH_CHANCE = 0.1055;
 const freezeSets = (suffix) => ({ base: 'baseG', baseRich: 'baseRichG', fs1: `fs1${suffix}`, fs2: `fs2${suffix}`, fs3: `fs3${suffix}` });
@@ -124,6 +164,52 @@ const VERSIONS = [
       reelSets: freezeSets('i'),
     },
   },
+  {
+    id: 'v7',
+    name: 'Version 7',
+    description: 'Automatic freeze: on level 2 every multiplier in view joins the persistent multiplier, on level 3 every wild also sticks. Gold +3 spins; one emerald opens the next level and freezes its feature from the board.',
+    overrides: {
+      gems: autoFreezeGems({ 2: 'multipliers', 3: 'wilds' }),
+      rules: FREEZE_RULES,
+      richChance: FREEZE_RICH_CHANCE,
+      reelSets: freezeSets('j'),
+    },
+  },
+  {
+    id: 'v8',
+    name: 'Version 8',
+    description: 'Automatic freeze, features swapped: on level 2 every wild sticks, on level 3 every multiplier in view also joins the persistent multiplier.',
+    overrides: {
+      gems: autoFreezeGems({ 2: 'wilds', 3: 'multipliers' }),
+      rules: FREEZE_RULES,
+      richChance: FREEZE_RICH_CHANCE,
+      reelSets: freezeSets('k'),
+    },
+  },
+  {
+    id: 'v9',
+    name: 'Version 9',
+    description: 'One R: 10/15/20 free spins from the base game; the emerald opens level 2 with 5 spins, then level 3 with 3, each time freezing the multipliers and wilds in view. Nothing freezes in between; a level takes its freezes with it.',
+    overrides: {
+      gems: BOTH_GEMS,
+      rules: FREEZE_RULES,
+      richChance: FREEZE_RICH_CHANCE,
+      awards: { 1: { 3: 10, 4: 15, 5: 20 } },
+      reelSets: freezeSets('l'),
+    },
+  },
+  {
+    id: 'v10',
+    name: 'Version 10',
+    description: 'One R, collecting: the emerald opens the next level and freezes the wilds in view into it. On levels 2 and 3 the multipliers of every winning spin join a persistent multiplier that is kept to the end of the feature.',
+    overrides: {
+      gems: COLLECT_GEMS,
+      rules: FREEZE_RULES,
+      richChance: FREEZE_RICH_CHANCE,
+      awards: { 1: { 3: 10, 4: 15, 5: 20 } },
+      reelSets: freezeSets('l'),
+    },
+  },
 ];
 
 let currentId = VERSIONS[0].id;
@@ -168,13 +254,28 @@ function baseGame(id) {
 }
 
 // The gem rules of this version, or null if it moves between levels by scatter count.
-const gemsFor = (id) => orFirst(id).overrides.gems || null;
+// With `level` (the free spins level being played), a gem that opens "the next level"
+// is given that level's number, and left out where there is no level above.
+function gemsFor(id, level = undefined) {
+  const gems = orFirst(id).overrides.gems || null;
+  if (!gems || level === undefined) return gems;
+  const symbols = {};
+  for (const [symbol, gem] of Object.entries(gems.symbols)) {
+    if (!gem.next) symbols[symbol] = gem;
+    else if (gems.freeze[level + 1]) {
+      const spins = typeof gem.spins === 'object' ? gem.spins[level + 1] : gem.spins;
+      symbols[symbol] = { ...gem, level: level + 1, spins };
+    }
+  }
+  return { ...gems, symbols };
+}
 
 // FREE_SPINS as the client should see it for this version.
 function freeSpinsConfig(id) {
   const rules = {};
   for (const level of Object.keys(BASE_RULES)) rules[level] = rulesFor(id, Number(level));
-  return { ...config.FREE_SPINS, rules, gems: gemsFor(id) };
+  const awards = { ...config.FREE_SPINS.awards, ...(orFirst(id).overrides.awards || {}) };
+  return { ...config.FREE_SPINS, awards, rules, gems: gemsFor(id) };
 }
 
 module.exports = { list, get, current, select, rulesFor, stripsFor, baseGame, gemsFor, freeSpinsConfig };

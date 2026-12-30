@@ -13,6 +13,7 @@ const REEL_SPEED = 26; // symbols per second while spinning
 const REEL_LAND_MS = 260; // settle animation when a reel stops
 const ANTICIPATION_MS = 1700; // extra spin time for the first reel that could land the deciding scatter
 const ANTICIPATION_NEXT_MS = 1000; // and for each reel after it
+const ANTICIPATION_FREEZE_MS = 700; // freeze versions: the last reel, when a gem on it would have something to freeze
 const ANTICIPATION_SPEED = 1.5; // a held-back reel spins this much faster
 const AUTO_GAP_MS = 350; // pause between autoplay spins
 const AUTO_DIALOG_MS = 2500; // during autoplay a click-to-continue dialog closes by itself after this
@@ -606,6 +607,8 @@ function gemText(gem) {
   const parts = [];
   if (gem.spins) parts.push(`+${gem.spins} level ${gem.level} ${gem.spins === 1 ? 'spin' : 'spins'}`);
   // Freeze versions: what the gem froze from the board.
+  if (gem.freeze === 'both' && gem.frozenMultiplier) parts.push(`x${gem.frozenMultiplier} frozen`);
+  if (gem.freeze === 'both' && gem.frozenWilds) parts.push(`${gem.frozenWilds} ${gem.frozenWilds === 1 ? 'wild' : 'wilds'} frozen`);
   if (gem.freeze === 'multipliers') parts.push(gem.frozen ? `x${gem.frozen} frozen` : 'No multiplier to freeze');
   if (gem.freeze === 'wilds') parts.push(gem.frozen ? `${gem.frozen} ${gem.frozen === 1 ? 'wild' : 'wilds'} frozen` : 'No wild to freeze');
   return parts.join(' · ');
@@ -717,14 +720,14 @@ function canShowScatter(reelIndex) {
 }
 
 // Holds a reel back: it glows and spins faster, the landed scatters pulse.
-async function anticipate(reel, landedScatters) {
+async function anticipate(reel, landedScatters, ms = 0) {
   for (const cell of landedScatters) cell.classList.add('scatter-wait');
   reel.el.classList.add('anticipating');
   reel.boost = ANTICIPATION_SPEED;
   const first = !el.reels.classList.contains('anticipation');
   el.reels.classList.add('anticipation');
   Sound.setAnticipation(true);
-  await spinPause(first ? ANTICIPATION_MS : ANTICIPATION_NEXT_MS);
+  await spinPause(ms || (first ? ANTICIPATION_MS : ANTICIPATION_NEXT_MS));
   reel.boost = 1;
   reel.el.classList.remove('anticipating');
 }
@@ -733,6 +736,26 @@ function endAnticipation(landedScatters) {
   el.reels.classList.remove('anticipation');
   for (const cell of landedScatters) cell.classList.remove('scatter-wait');
   Sound.setAnticipation(false);
+}
+
+// Freeze versions, free spins: the cells on the first four reels that a gem landing on
+// the last reel could freeze - multipliers, or wilds that are not sticky yet,
+// whichever the gems of this level freeze.
+function freezeTargets(result) {
+  const gems = state.config.freeSpins.gems;
+  if (!gems || !gems.freeze || !result.wasFreeSpin) return [];
+  const kinds = new Set(Object.values(gems.symbols)
+    .filter((gem) => (gem.next ? gems.freeze[result.level + 1]
+      : gem.level && gem.level <= result.level + 1 && (gem.level > 2 ? result.level >= 2 : true)))
+    .flatMap((gem) => { const what = gems.freeze[gem.next ? result.level + 1 : gem.level]; return gems.gemKinds || (what === 'both' ? ['multipliers', 'wilds'] : [what]); }));
+  const sticky = new Set(state.sticky.map(([reel, row]) => `${reel},${row}`));
+  const cells = [];
+  result.grid.slice(0, -1).forEach((column, reel) => column.forEach((symbol, row) => {
+    const hit = (kinds.has('multipliers') && symbol === state.config.multiplierSymbol)
+      || (kinds.has('wilds') && symbol === 'WILD' && !sticky.has(`${reel},${row}`));
+    if (hit) cells.push(state.cells[reel][row]);
+  }));
+  return cells;
 }
 
 // Spins the reels once and lands the server's result. Returns the result, or null if
@@ -768,12 +791,17 @@ async function playSpin(buy = null) {
     await sleep(state.reels.length * REEL_START_GAP_MS - (performance.now() - started));
     // Anticipation: once enough scatters have landed that one more starts free spins
     // or the next level, every reel that can still bring it spins on for a while.
-    const need = scattersToAdvance();
+    // No anticipation on the spin that buys a feature: it is certain to trigger.
+    const need = buy ? 0 : scattersToAdvance();
     const landedScatters = [];
+    const targets = freezeTargets(result);
     for (const reel of state.reels) {
       const column = result.grid[reel.index];
       if (need && landedScatters.length === need - 1 && canShowScatter(reel.index)) {
         await anticipate(reel, landedScatters);
+      } else if (reel.index === state.reels.length - 1 && targets.length) {
+        // Freeze versions: something to freeze is in view, so the gem reel is held briefly.
+        await anticipate(reel, targets, ANTICIPATION_FREEZE_MS);
       }
       const values = {};
       for (const m of result.multipliers) if (m.reel === reel.index) values[m.row] = m.value;
@@ -784,7 +812,7 @@ async function playSpin(buy = null) {
       if (reel.index === state.reels.length - 1) Sound.stopSpin();
       else if (!turbo) await spinPause(REEL_STOP_GAP_MS);
     }
-    endAnticipation(landedScatters);
+    endAnticipation([...landedScatters, ...targets]);
     fastStop = null;
     await sleep(REEL_LAND_MS); // let the last reel settle before anything is shown on it
     state.balance = result.balance;
@@ -1008,9 +1036,12 @@ function openInfoPanel() {
   const gemRules = cfg.freeSpins.gems;
   if (gemRules) {
     special(gemRules.start.symbol, 'Silver', `Base game. Counts anywhere on the reels; ${range(cfg.freeSpins.awards[1])} spins start free spins on level 1. Pays nothing itself.`);
-    const frozen = { multipliers: 'adds the multipliers in view to a multiplier that stays', wilds: 'makes the wilds in view sticky' };
+    const frozen = { multipliers: 'adds the multipliers in view to a multiplier that stays', wilds: 'makes the wilds in view sticky', both: 'adds the multipliers in view to a multiplier that stays and makes the wilds in view sticky' };
+    const spinsOf = (gem, lv) => (typeof gem.spins === 'object' ? gem.spins[lv] : gem.spins);
     for (const [symbol, gem] of Object.entries(gemRules.freeze ? gemRules.symbols : {})) {
-      special(symbol, cfg.symbols[symbol].name, !gem.level
+      special(symbol, cfg.symbols[symbol].name, gem.next
+        ? `Free spins, reel 5 only, on levels 1 and 2. Starts level 2 with ${spinsOf(gem, 2)} spins or level 3 with ${spinsOf(gem, 3)} and freezes from the board: for level 2 it ${frozen[gemRules.gemKinds ? gemRules.gemKinds[0] : gemRules.freeze[2]]}, for level 3 it ${frozen[gemRules.gemKinds ? gemRules.gemKinds[0] : gemRules.freeze[3]]}. With nothing to freeze it does nothing.${gemRules.multipliersNeedWin ? ' A multiplier is collected only from a winning spin.' : ''}`
+        : !gem.level
         ? `Free spins, reel 5 only. Adds ${gem.spins} spins to the level being played.`
         : `Free spins, reel 5 only${gem.level === 3 ? ', on levels 2 and 3' : ''}. On level ${gem.level - 1} it starts level ${gem.level} with ${gem.spins} spins. Wherever it lands it ${frozen[gemRules.freeze[gem.level]]} until level ${gem.level} ends.`);
     }
@@ -1035,6 +1066,8 @@ function openInfoPanel() {
   body.push(list([
     ...(gemRules ? [
       'In free spins one gem on reel 5 is enough: it acts the moment it lands, and levels change without a dialog while the next spin is under way.',
+      ...(gemRules.collect ? ['The emerald freezes only the wilds, into the level above. On levels 2 and 3 the multipliers of every winning spin join a multiplier that stays to the end of the feature, also back on the lower levels.'] : []),
+      ...(gemRules.auto ? ['While a level is open its feature freezes by itself on every spin; on level 3 both do.'] : []),
       ...(gemRules.freeze ? [
         'Multipliers multiply the win of the spin they land on, together with the frozen multiplier.',
         'What a level froze is reset when that level ends; coming back from level 3, the level 2 freezes stay.',
