@@ -102,9 +102,94 @@ const BOTH_GEMS = {
 // it stays when play returns to a lower level, level 1 included.
 const COLLECT_GEMS = { ...BOTH_GEMS, gemKinds: ['wilds'], collect: true };
 
+// Version 10 sells scatters, not levels: the buying spin lands exactly 3, 4 or 5 and
+// the feature then plays as one won in the base game. Prices are placeholders.
+const BUY_SCATTERS = [
+  { id: 1, name: '3 scatters', text: 'Starts free spins with 10 spins.', price: 100, guarantee: [], scatters: 3 },
+  { id: 2, name: '4 scatters', text: 'Starts free spins with 15 spins.', price: 150, guarantee: [], scatters: 4 },
+  { id: 3, name: '5 scatters', text: 'Starts free spins with 20 spins.', price: 200, guarantee: [], scatters: 5 },
+];
+
+// Version 11, staged: level 1 plays plainly. The emerald opens level 2 with 3 spins,
+// carrying the wilds in view; on level 2 every wild sticks and the multipliers of a
+// winning spin are collected, for as long as level 2 is open. The emerald there opens
+// level 3 with 1 spin, which keeps level 2's wilds and multiplier; what lands on it -
+// wilds and multiplier symbols - is locked in place to the end of the feature. The
+// emerald always acts.
+const STAGED_GEMS = {
+  start: { symbol: 'SILVER' },
+  freeze: { 2: 'both', 3: 'both' },
+  gemKinds: ['wilds'],
+  always: true,
+  staged: true,
+  multipliersNeedWin: true,
+  symbols: { EMERALD: { next: true, spins: { 2: 3, 3: 1 } } },
+};
+const buySpins = (spins) => [3, 4, 5].map((scatters, i) => ({
+  id: i + 1, name: `${scatters} scatters`, text: `Starts free spins with ${spins[i]} spins.`, price: [100, 150, 200][i], guarantee: [], scatters,
+}));
+
 // Free spins start more often in these versions: about 1 spin in 125.
 const FREEZE_RICH_CHANCE = 0.1055;
 const freezeSets = (suffix) => ({ base: 'baseG', baseRich: 'baseRichG', fs1: `fs1${suffix}`, fs2: `fs2${suffix}`, fs3: `fs3${suffix}` });
+
+// The custom version: its free spins mechanics are a set of choices made on the tuning
+// screen (mechanics.js), so its rules are built from the choices in force.
+const mechanicsLib = require('./mechanics');
+const CUSTOM_ID = 'custom';
+const CUSTOM_GEMS_PER_REEL = 2; // of each gem a level carries, on reel 5
+let customMechanics = mechanicsLib.clean();
+let customRevision = 1;
+let customBuilt = null;
+
+// The level's reels with the gems its choices call for on reel 5, spread evenly.
+function customStrips(level) {
+  const strips = config.REEL_SETS[`fs${level}l`].map((strip) => strip.slice());
+  const reel = strips[4].filter((symbol) => !config.SCATTERS.includes(symbol));
+  const gems = mechanicsLib.gemsOnLevel(customMechanics, level).flatMap((gem) => Array(CUSTOM_GEMS_PER_REEL).fill(gem));
+  const gap = Math.floor(reel.length / Math.max(1, gems.length));
+  gems.forEach((gem, i) => reel.splice(i * (gap + 1) + Math.floor(gap / 2), 0, gem));
+  strips[4] = reel;
+  return strips;
+}
+
+function customOverrides() {
+  if (customBuilt) return customBuilt;
+  const m = customMechanics;
+  customBuilt = {
+    gems: {
+      start: { symbol: 'SILVER' },
+      custom: m,
+      revision: customRevision,
+      triggerDialog: true, // winning free spins shows the dialog; level changes do not
+      // For the game: which kinds each level's gems could take from the board.
+      freeze: { 2: m.diamondCarries, 3: m.emeraldCarries },
+      anticipate: mechanicsLib.anticipation(m),
+      describe: mechanicsLib.describe(m),
+      symbols: {
+        GOLD: { spins: m.spins.gold },
+        DIAMOND: { level: 2, spins: m.spins.diamond },
+        EMERALD: { level: 3, spins: m.spins.emerald },
+      },
+    },
+    buyBonus: buySpins([3, 4, 5].map((count) => m.spins.base[count])),
+    rules: FREEZE_RULES,
+    richChance: FREEZE_RICH_CHANCE,
+    awards: { 1: { ...m.spins.base } },
+    reelSets: { base: 'baseG', baseRich: 'baseRichG' },
+    strips: { fs1: customStrips(1), fs2: customStrips(2), fs3: customStrips(3) },
+  };
+  return customBuilt;
+}
+
+const getMechanics = () => JSON.parse(JSON.stringify(customMechanics));
+
+// Puts a set of choices in force for the custom version.
+function setMechanics(mechanics) {
+  customMechanics = mechanicsLib.clean(mechanics);
+  customRevision += 1;
+  customBuilt = null;
+}
 
 const VERSIONS = [
   {
@@ -199,11 +284,31 @@ const VERSIONS = [
     },
   },
   {
+    id: CUSTOM_ID,
+    name: 'Custom',
+    description: 'The free spins mechanics chosen on the tuning screen.',
+    get overrides() { return customOverrides(); },
+  },
+  {
+    id: 'v11',
+    name: 'Version 11',
+    description: 'Staged: level 1 plain; level 2 (3 spins) sticks wilds and collects multipliers while it lasts; level 3 (1 spin) locks what lands on it, wilds and multiplier symbols, for the rest of the feature. 9/12/15 spins.',
+    overrides: {
+      gems: STAGED_GEMS,
+      buyBonus: buySpins([9, 12, 15]),
+      rules: FREEZE_RULES,
+      richChance: FREEZE_RICH_CHANCE,
+      awards: { 1: { 3: 9, 4: 12, 5: 15 } },
+      reelSets: freezeSets('l'),
+    },
+  },
+  {
     id: 'v10',
     name: 'Version 10',
     description: 'One R, collecting: the emerald opens the next level and freezes the wilds in view into it. On levels 2 and 3 the multipliers of every winning spin join a persistent multiplier that is kept to the end of the feature.',
     overrides: {
       gems: COLLECT_GEMS,
+      buyBonus: BUY_SCATTERS,
       rules: FREEZE_RULES,
       richChance: FREEZE_RICH_CHANCE,
       awards: { 1: { 3: 10, 4: 15, 5: 20 } },
@@ -212,7 +317,9 @@ const VERSIONS = [
   },
 ];
 
-let currentId = VERSIONS[0].id;
+// The version new rounds are played on until the admin picks another.
+const DEFAULT_ID = 'custom';
+let currentId = DEFAULT_ID;
 
 const list = () => VERSIONS.map(({ id, name, description }) => ({ id, name, description }));
 const get = (id) => VERSIONS.find((v) => v.id === id) || null;
@@ -234,7 +341,8 @@ function rulesFor(id, level) {
 }
 
 const setFor = (id, mode) => {
-  const { reelSets } = orFirst(id).overrides;
+  const { reelSets, strips } = orFirst(id).overrides;
+  if (strips && strips[mode]) return strips[mode];
   return config.REEL_SETS[(reelSets && reelSets[mode]) || mode];
 };
 
@@ -270,6 +378,13 @@ function gemsFor(id, level = undefined) {
   return { ...gems, symbols };
 }
 
+// Goes up whenever the rules of this version change while the server runs (the custom
+// version's choices); 0 for the fixed versions.
+const revision = (id) => (gemsFor(id) || {}).revision || 0;
+
+// The buy bonus options of this version.
+const buyBonus = (id) => orFirst(id).overrides.buyBonus || config.BUY_BONUS;
+
 // FREE_SPINS as the client should see it for this version.
 function freeSpinsConfig(id) {
   const rules = {};
@@ -278,4 +393,4 @@ function freeSpinsConfig(id) {
   return { ...config.FREE_SPINS, awards, rules, gems: gemsFor(id) };
 }
 
-module.exports = { list, get, current, select, rulesFor, stripsFor, baseGame, gemsFor, freeSpinsConfig };
+module.exports = { list, get, current, select, rulesFor, stripsFor, baseGame, gemsFor, buyBonus, freeSpinsConfig, revision, CUSTOM_ID, getMechanics, setMechanics };

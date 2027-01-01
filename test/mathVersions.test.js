@@ -9,11 +9,11 @@ const { playFreeSpin } = require('../server/game/freeSpins');
 const state = (counters, math, over = {}) => ({ counters, multiplier: 0, stickyWilds: [], totalWin: 0, bet: 100, math, ...over });
 const has = (symbol) => (strip) => strip.includes(symbol);
 
-test('math versions: v1 is the default, an unknown id is refused', () => {
-  assert.equal(mathVersions.current().id, 'v1');
+test('math versions: the custom version is the default, an unknown id is refused', () => {
+  assert.equal(mathVersions.current().id, 'custom');
   assert.equal(mathVersions.select('nope'), null);
-  assert.equal(mathVersions.current().id, 'v1');
-  assert.deepEqual(mathVersions.list().map((v) => v.id), ['v1', 'v2', 'v3', 'v4', 'v5', 'v6', 'v7', 'v8', 'v9', 'v10']);
+  assert.equal(mathVersions.current().id, 'custom');
+  assert.deepEqual(mathVersions.list().map((v) => v.id), ['v1', 'v2', 'v3', 'v4', 'v5', 'v6', 'v7', 'v8', 'v9', 'custom', 'v11', 'v10']);
 });
 
 test('math v2 swaps the mechanics of levels 2 and 3 and nothing else', () => {
@@ -305,4 +305,116 @@ test('version 10: the emerald freezes wilds upward; levels 2 and 3 collect a mul
   const last = playFreeSpin(home, rng, board());
   assert.equal(last.multiplier.applied, total + last.multipliers[0].value);
   assert.equal(last.freeSpins.multiplier, total); // level 1 does not collect
+});
+
+test('version 10 buy bonus: buys exactly 3, 4 or 5 scatters, no guaranteed level', () => {
+  const { triggerRound, afterBaseSpin } = require('../server/game/freeSpins');
+  const rng = (n) => Math.floor(Math.random() * n);
+  const options = mathVersions.buyBonus('v10');
+  assert.deepEqual(options.map((o) => o.scatters), [3, 4, 5]);
+  assert.ok(options.every((o) => o.guarantee.length === 0));
+  [10, 15, 20].forEach((spins, i) => {
+    const round = triggerRound(100, rng, 'v10', options[i].scatters);
+    assert.equal(round.scatters.count, options[i].scatters);
+    const state = afterBaseSpin(round.scatters.count, 100, round.totalWin, options[i].guarantee, rng, 'v10').freeSpins;
+    assert.deepEqual(state.counters, [spins]);
+    assert.equal(state.guarantee, undefined);
+  });
+  assert.equal(mathVersions.buyBonus('v1')[1].guarantee.length, 1); // other versions keep theirs
+});
+
+test('version 11: level 2 sticks and collects while it lasts, level 3 locks for good', () => {
+  const { playFreeSpin, afterBaseSpin } = require('../server/game/freeSpins');
+  const rng = (n) => Math.floor(Math.random() * n);
+  assert.deepEqual([3, 4, 5].map((n) => afterBaseSpin(n, 100, 0, [], rng, 'v11').freeSpins.counters[0]), [9, 12, 15]);
+  assert.deepEqual(mathVersions.buyBonus('v11').map((o) => o.scatters), [3, 4, 5]);
+  // Rows: 0 holds a winning J J J when `win`; extras are [reel, row, symbol].
+  const board = (win, ...extras) => (grid) => {
+    grid.forEach((c, i) => c.fill('JQKAJ'[i]));
+    if (win) { grid[1][0] = 'J'; grid[2][0] = 'J'; }
+    for (const [reel, row, symbol] of extras) grid[reel][row] = symbol;
+  };
+  const start = { counters: [5], multiplier: 0, stickyWilds: [], totalWin: 0, bet: 100, math: 'v11' };
+  // Level 1: nothing sticks; the emerald always acts and carries the wilds in view.
+  assert.deepEqual(playFreeSpin(start, rng, board(true, [3, 2, 'WILD'], [1, 2, 'CASH'])).freeSpins.stickyWilds, []);
+  assert.deepEqual(playFreeSpin(start, rng, board(false, [4, 0, 'EMERALD'])).freeSpins.counters, [4, 3]);
+  const two = playFreeSpin(start, rng, board(false, [3, 2, 'WILD'], [4, 0, 'EMERALD'])).freeSpins;
+  assert.deepEqual([two.counters, two.stickyWilds, two.multiplier], [[4, 3], [[3, 2]], 0]);
+  // Level 2: a wild sticks; a multiplier is collected only on a win.
+  const lost = playFreeSpin(two, rng, board(false, [0, 2, 'WILD'], [1, 2, 'CASH'])).freeSpins;
+  assert.deepEqual([lost.stickyWilds, lost.multiplier], [[[3, 2], [0, 2]], 0]);
+  const won = playFreeSpin(lost, rng, board(true, [1, 2, 'CASH']));
+  const collected = won.multipliers[0].value;
+  assert.equal(won.freeSpins.multiplier, collected);
+  // Level 3: one spin with level 2's wilds and multiplier; what lands is locked.
+  const three = playFreeSpin({ ...won.freeSpins, counters: [4, 2] }, rng, board(false, [4, 0, 'EMERALD'])).freeSpins;
+  assert.deepEqual([three.counters, three.multiplier, three.stickyWilds.length], [[4, 1, 1], collected, 2]);
+  const top = playFreeSpin(three, rng, board(true, [2, 1, 'WILD'], [1, 2, 'CASH']));
+  const lockedValue = top.multipliers[0].value;
+  assert.equal(top.multiplier.applied, collected + lockedValue);
+  const back2 = top.freeSpins; // level 3 over, level 2 goes on
+  assert.deepEqual([back2.counters, back2.multiplier, back2.lockedCash], [[4, 1], collected, [[1, 2, lockedValue]]]);
+  assert.deepEqual(back2.stickyWilds, [[3, 2], [0, 2], [2, 1]]);
+  // The locked multiplier holds its cell and value, and is not collected again.
+  const again = playFreeSpin(back2, rng, board(true));
+  assert.deepEqual(again.multipliers, [{ reel: 1, row: 2, value: lockedValue, locked: true }]);
+  // Level 2 over: its wilds and multiplier go, the locked wild and multiplier stay on level 1.
+  const home = again.freeSpins;
+  assert.deepEqual([home.counters, home.multiplier, home.stickyWilds, home.lockedCash], [[4], 0, [[2, 1]], [[1, 2, lockedValue]]]);
+  const last = playFreeSpin(home, rng, board(true));
+  assert.equal(last.multiplier.applied, lockedValue);
+  assert.equal(last.grid[2][1], 'WILD');
+});
+
+test('custom version: the mechanics choices decide what the gems and levels do', () => {
+  const { playFreeSpin, afterBaseSpin, afterFreeSpin } = require('../server/game/freeSpins');
+  const rng = (n) => Math.floor(Math.random() * n);
+  const board = (win, ...extras) => (grid) => {
+    grid.forEach((c, i) => c.fill('JQKAJ'[i]));
+    if (win) { grid[1][0] = 'J'; grid[2][0] = 'J'; }
+    for (const [reel, row, symbol] of extras) grid[reel][row] = symbol;
+  };
+  const start = { counters: [5], multiplier: 0, stickyWilds: [], totalWin: 0, bet: 100, math: 'custom' };
+  const set = (choices) => mathVersions.setMechanics({ spins: { base: { 3: 8, 4: 11, 5: 14 }, gold: 2, diamond: 4, diamondLevel2: 2, emerald: 2 }, ...choices });
+  try {
+    set({});
+    assert.deepEqual([3, 4, 5].map((n) => afterBaseSpin(n, 100, 0, [], rng, 'custom').freeSpins.counters[0]), [8, 11, 14]);
+    assert.deepEqual(mathVersions.buyBonus('custom').map((o) => o.text), ['Starts free spins with 8 spins.', 'Starts free spins with 11 spins.', 'Starts free spins with 14 spins.']);
+    // Reel 5: diamond on level 1, emerald on level 2, gold and a second diamond by choice.
+    const gems = (level) => ['GOLD', 'DIAMOND', 'EMERALD'].filter((g) => mathVersions.stripsFor('custom', level)[4].includes(g));
+    assert.deepEqual([gems(1), gems(2), gems(3)], [['DIAMOND'], ['EMERALD'], []]);
+    set({ goldL1: true, goldL2: true, goldL3: true, diamondL2: 'spins' });
+    assert.deepEqual([gems(1), gems(2), gems(3)], [['GOLD', 'DIAMOND'], ['GOLD', 'DIAMOND', 'EMERALD'], ['GOLD']]);
+    assert.deepEqual(playFreeSpin(start, rng, board(false, [4, 0, 'GOLD'])).freeSpins.counters, [6]);
+    assert.deepEqual(playFreeSpin({ ...start, counters: [5, 3] }, rng, board(false, [4, 0, 'DIAMOND'])).freeSpins.counters, [5, 4]);
+
+    // Diamond carries wilds only, and needs one.
+    set({ diamondCarries: 'wilds', diamondNeedsFeature: true, l2StickyWilds: false, l2Persist: false });
+    assert.deepEqual(playFreeSpin(start, rng, board(true, [1, 2, 'CASH'], [4, 0, 'DIAMOND'])).freeSpins.counters, [4]);
+    const two = playFreeSpin(start, rng, board(true, [1, 2, 'CASH'], [3, 2, 'WILD'], [4, 0, 'DIAMOND'])).freeSpins;
+    assert.deepEqual([two.counters, two.stickyWilds, two.multiplier], [[4, 4], [[3, 2]], 0]);
+    // Level 2 collects nothing by itself here...
+    const idle = playFreeSpin(two, rng, board(true, [1, 2, 'CASH'], [0, 2, 'WILD'])).freeSpins;
+    assert.deepEqual([idle.stickyWilds, idle.multiplier], [[[3, 2]], 0]);
+    // ...and does with the choices on.
+    set({ l2StickyWilds: true, l2Persist: true, emeraldCarries: 'none' });
+    const busy = playFreeSpin(two, rng, board(true, [1, 2, 'CASH'], [0, 2, 'WILD']));
+    assert.deepEqual([busy.freeSpins.stickyWilds, busy.freeSpins.multiplier], [[[3, 2], [0, 2]], busy.multipliers[0].value]);
+    assert.equal(playFreeSpin(two, rng, board(false, [1, 2, 'CASH'])).freeSpins.multiplier, 0); // no win, no multiplier
+
+    // Emerald carries both into level 3; what level 3 holds goes or stays as chosen.
+    const built = { ...two, counters: [4, 1, 1], multiplier: 9, stickyWilds: [[3, 2], [0, 0]], frozen: { 2: { multiplier: 4, wilds: [[3, 2]] }, 3: { multiplier: 5, wilds: [[0, 0]] } } };
+    const after = (choices, counters) => { set(choices); const s = afterFreeSpin({ ...built, counters }, 0, 0, []).freeSpins; return [s.counters, s.multiplier, s.stickyWilds]; };
+    assert.deepEqual(after({ keepL3: 'no' }, [4, 2, 1]), [[4, 2], 4, [[3, 2]]]);
+    assert.deepEqual(after({ keepL3: 'lvl2' }, [4, 2, 1]), [[4, 2], 9, [[3, 2], [0, 0]]]);
+    assert.deepEqual(after({ keepL3: 'lvl2', keepL2: false }, [4, 0, 1]), [[4], 0, []]);
+    assert.deepEqual(after({ keepL3: 'both', keepL2: false }, [4, 0, 1]), [[4], 5, [[0, 0]]]);
+    assert.deepEqual(after({ keepL3: 'no', keepL2: true }, [4, 0, 1]), [[4], 4, [[3, 2]]]);
+    set({ emeraldCarries: 'both', l2StickyWilds: false, l2Persist: false });
+    const up = playFreeSpin(two, rng, board(true, [1, 2, 'CASH'], [0, 2, 'WILD'], [4, 0, 'EMERALD']));
+    assert.deepEqual(up.freeSpins.counters, [4, 3, 2]);
+    assert.deepEqual(up.freeSpins.frozen[3], { multiplier: up.multipliers[0].value, wilds: [[0, 2]] });
+  } finally {
+    mathVersions.setMechanics();
+  }
 });

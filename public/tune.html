@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Reelception tuning</title>
+  <link rel="stylesheet" href="/vendor/fonts/montserrat/500.css">
+  <link rel="stylesheet" href="/vendor/fonts/montserrat/600.css">
+  <link rel="stylesheet" href="/vendor/fonts/manrope/400.css">
+  <link rel="stylesheet" href="admin.css">
+  <link rel="stylesheet" href="tune.css">
+</head>
+<body>
+  <header>
+    <h1>Reelception tuning</h1>
+    <a href="/admin">Admin</a>
+    <span class="status" id="status"></span>
+  </header>
+
+  <main class="tune">
+    <section class="panel params">
+      <div class="tabs">
+        <button class="tab current" type="button" data-tab="paytable">Paytable</button>
+        <button class="tab" type="button" data-tab="mechanics">FS mechanics</button>
+      </div>
+
+      <div class="tab-body" id="tab-paytable">
+        <p class="hint">Payouts in line bets for 3, 4 and 5 of a kind. Changed values are marked until they are applied.</p>
+        <table class="paytable">
+          <thead><tr><th>Symbol</th><th class="num">3</th><th class="num">4</th><th class="num">5</th></tr></thead>
+          <tbody id="paytable"></tbody>
+        </table>
+      </div>
+
+      <div class="tab-body" id="tab-mechanics" hidden>
+        <p class="hint">Reel 5 carries the retrigger symbols in free spins: always a diamond R on level 1 (opens level 2) and an emerald R on level 2 (opens level 3). A multiplier is only ever taken from a winning spin.</p>
+
+        <h3>Spins awarded</h3>
+        <div class="fields">
+          <label>3 scatters <input type="number" min="1" max="50" data-key="spins.base.3"></label>
+          <label>4 scatters <input type="number" min="1" max="50" data-key="spins.base.4"></label>
+          <label>5 scatters <input type="number" min="1" max="50" data-key="spins.base.5"></label>
+          <label>Gold R adds <input type="number" min="1" max="50" data-key="spins.gold"></label>
+          <label>Diamond R: level 2 starts with <input type="number" min="1" max="50" data-key="spins.diamond"></label>
+          <label>Diamond R on level 2 adds <input type="number" min="1" max="50" data-key="spins.diamondLevel2"></label>
+          <label>Emerald R: level 3 starts with <input type="number" min="1" max="50" data-key="spins.emerald"></label>
+        </div>
+
+        <h3>Gold R</h3>
+        <div class="choices">
+          <label><input type="checkbox" data-key="goldL1"> Gold R on level 1</label>
+          <label><input type="checkbox" data-key="goldL2"> Gold R on level 2</label>
+          <label><input type="checkbox" data-key="goldL3"> Gold R on level 3</label>
+        </div>
+
+        <h3>Diamond R</h3>
+        <div class="choices">
+          <label>Carries into level 2
+            <select data-key="diamondCarries"><option value="wilds">Wilds</option><option value="multipliers">Multipliers</option><option value="both">Both</option><option value="none">Nothing</option></select>
+          </label>
+          <label><input type="checkbox" data-key="diamondNeedsFeature"> Needs at least one carried feature to trigger</label>
+          <label>On level 2
+            <select data-key="diamondL2"><option value="no">Not on level 2</option><option value="refreeze">Refreezes</option><option value="spins">Adds spins</option><option value="both">Refreezes and adds spins</option></select>
+          </label>
+        </div>
+
+        <h3>Emerald R</h3>
+        <div class="choices">
+          <label>Carries into level 3
+            <select data-key="emeraldCarries"><option value="wilds">Wilds</option><option value="multipliers">Multipliers</option><option value="both">Both</option><option value="none">Nothing</option></select>
+          </label>
+        </div>
+
+        <h3>Levels</h3>
+        <div class="choices">
+          <label><input type="checkbox" data-key="l2StickyWilds"> Level 2: every spin, wilds freeze</label>
+          <label><input type="checkbox" data-key="l2Persist"> Level 2: multiplier persists</label>
+          <label><input type="checkbox" data-key="l3StickyWilds"> Level 3: every spin, wilds freeze</label>
+          <label><input type="checkbox" data-key="l3Persist"> Level 3: multiplier persists</label>
+          <label><input type="checkbox" data-key="keepL2"> Level 2's accumulated features are kept back on level 1</label>
+          <label>Level 3's accumulated features
+            <select data-key="keepL3"><option value="no">Gone when level 3 ends</option><option value="lvl2">Kept back on level 2</option><option value="both">Kept on level 2 and level 1</option></select>
+          </label>
+        </div>
+      </div>
+
+      <div class="actions">
+        <button id="apply" type="button" class="primary">Apply</button>
+        <button id="revert" type="button">Reset to live</button>
+        <button id="push" type="button">Push to server</button>
+      </div>
+      <p class="hint" id="push-note">Apply runs the simulation only. Push to server makes the game use this paytable and these mechanics (the Custom math version) for every round from now on, until the server restarts.</p>
+      <div class="saves">
+        <input id="save-name" type="text" placeholder="Name" maxlength="60">
+        <button id="save" type="button">Save</button>
+        <select id="saved"></select>
+        <button id="load" type="button">Load</button>
+      </div>
+    </section>
+
+    <section class="panel stats">
+      <div class="headline">
+        <div class="stat big"><span class="label">RTP total</span><span class="value" id="rtp-total">–</span></div>
+        <div class="stat"><span class="label">Base game</span><span class="value" id="rtp-base">–</span></div>
+        <div class="stat"><span class="label">Free spins</span><span class="value" id="rtp-fs">–</span></div>
+        <div class="stat"><span class="label">Free spins every</span><span class="value" id="fs-every">–</span></div>
+        <div class="stat"><span class="label">Base hit frequency</span><span class="value" id="hit">–</span></div>
+      </div>
+      <p class="hint" id="sample">Press Apply to run the simulation.</p>
+    </section>
+  </main>
+
+  <script src="tune.js"></script>
+</body>
+</html>

@@ -64,7 +64,7 @@ function pay(session, amount) {
 function publicMath(session) {
   const inFeature = session && session.freeSpins && mathVersions.get(session.freeSpins.math);
   const { id, name } = inFeature || mathVersions.current();
-  return { id, name };
+  return { id, name, rev: mathVersions.revision(id) };
 }
 
 // `?math=id` gives the config as that math version plays it (default: the current one).
@@ -83,7 +83,7 @@ app.get('/api/config', (req, res) => {
     multiplierSymbol: config.MULTIPLIER,
     freeSpins: mathVersions.freeSpinsConfig(version.id),
     maxWin: config.MAX_WIN,
-    buyBonus: config.BUY_BONUS,
+    buyBonus: mathVersions.buyBonus(version.id),
     // Raised whenever the client needs something new from the server, so that a page
     // talking to a server that was not restarted says so instead of misbehaving.
     apiVersion: API_VERSION,
@@ -91,7 +91,7 @@ app.get('/api/config', (req, res) => {
     scatterReels: Object.fromEntries(config.MODES.map((mode) =>
       [mode, mathVersions.stripsFor(version.id, config.MODES.indexOf(mode)).map((strip) => strip.some((symbol) => config.SCATTERS.includes(symbol)))])),
     cheats: CHEATS,
-    math: { id: version.id, name: version.name },
+    math: { id: version.id, name: version.name, rev: mathVersions.revision(version.id) },
   });
 });
 
@@ -153,6 +153,52 @@ app.post('/api/admin/math', (req, res) => {
   res.json(adminState());
 });
 
+// Tuning screen: parameters on the left, simulated stats on the right.
+const tuning = require('./tuning');
+
+app.get('/api/tune/state', (req, res) => res.json({
+  live: tuning.liveParams(),
+  saved: tuning.listSaved(),
+  versions: mathVersions.list(),
+  symbols: Object.fromEntries(Object.keys(config.PAYTABLE).map((s) => [s, (config.SYMBOLS[s] || {}).name || s])),
+}));
+
+app.post('/api/tune/simulate', async (req, res) => {
+  const params = tuning.cleanParams(req.body);
+  if (!params) return res.status(400).json({ error: 'These parameters are not valid.' });
+  try {
+    return res.json(await tuning.simulate(params));
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/tune/save', (req, res) => {
+  const params = tuning.cleanParams(req.body && req.body.params);
+  const name = tuning.cleanName(req.body && req.body.name);
+  if (!params || !name) return res.status(400).json({ error: 'A name and valid parameters are needed.' });
+  tuning.save(name, params);
+  return res.json({ name, saved: tuning.listSaved() });
+});
+
+app.get('/api/tune/load', (req, res) => {
+  const params = tuning.load(tuning.cleanName(req.query.name));
+  if (!params) return res.status(404).json({ error: 'No such saved set.' });
+  return res.json(params);
+});
+
+app.post('/api/tune/push', (req, res) => {
+  const params = tuning.cleanParams(req.body);
+  if (!params) return res.status(400).json({ error: 'These parameters are not valid.' });
+  if ([...sessions.values()].some((s) => s.freeSpins)) {
+    return res.status(409).json({ error: 'A player is in free spins. Push again when the feature is over.' });
+  }
+  tuning.push(params);
+  return res.json({ live: tuning.liveParams() });
+});
+
+app.get('/tune', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'tune.html')));
+
 app.get('/admin', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'admin.html')));
 
 // What the client gets: the state plus the current level and its counter for convenience.
@@ -163,6 +209,7 @@ function publicFreeSpins(state) {
     counters: state.counters,
     multiplier: state.multiplier,
     stickyWilds: state.stickyWilds,
+    lockedCash: state.lockedCash || [],
     totalWin: state.totalWin,
     bet: state.bet,
   };
@@ -248,6 +295,7 @@ app.post('/api/spin', (req, res) => {
       multiplier: spin.multiplier,
       stickyWilds: spin.stickyWilds,
       newStickyWilds: spin.newStickyWilds,
+      lockedCash: spin.lockedCash,
       gem: spin.gem, // gem versions: { symbol, level, spins } or null
       bet: session.freeSpins ? session.freeSpins.bet : body.bet,
       balance: session.balance,
@@ -262,15 +310,16 @@ app.post('/api/spin', (req, res) => {
   const bet = body.bet;
   if (!config.BETS.includes(bet)) return res.status(400).json({ error: 'Invalid bet' });
 
-  // Buy bonus: the spin costs the option's price and lands three scatters.
+  // Buy bonus: the spin costs the option's price and lands a trigger (in some versions
+  // exactly the number of scatters bought).
   if (body.buy !== undefined) {
-    const option = config.BUY_BONUS.find((o) => o.id === body.buy);
+    const option = mathVersions.buyBonus(math).find((o) => o.id === body.buy);
     if (!option) return res.status(400).json({ error: 'Unknown buy bonus option' });
     const cost = option.price * bet;
     if (session.balance < cost) return res.status(400).json({ error: 'Insufficient balance' });
     startRound(session, cost);
     session.stats.bought += 1;
-    const round = freeSpins.triggerRound(bet, undefined, math);
+    const round = freeSpins.triggerRound(bet, undefined, math, option.scatters);
     pay(session, round.totalWin);
     const outcome = freeSpins.afterBaseSpin(round.scatters.count, bet, round.totalWin, option.guarantee, undefined, math);
     session.freeSpins = outcome.freeSpins;

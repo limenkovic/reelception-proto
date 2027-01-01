@@ -4,3 +4,4 @@ npm-debug.log*
 .DS_Store
 inbox/
 __pycache__/
+data/

@@ -23,7 +23,7 @@ function value(option, features = N, seed = 21, version = undefined) {
   let sq = 0;
   let capped = 0;
   for (let i = 0; i < features; i++) {
-    const round = freeSpins.triggerRound(bet, rng, version);
+    const round = freeSpins.triggerRound(bet, rng, version, option.scatters);
     let state = freeSpins.afterBaseSpin(round.scatters.count, bet, round.totalWin, option.guarantee, rng, version).freeSpins;
     let win = round.totalWin / bet;
     while (state) {
@@ -45,7 +45,7 @@ function value(option, features = N, seed = 21, version = undefined) {
 module.exports = { value };
 
 if (require.main === module) {
-  for (const option of config.BUY_BONUS) {
+  for (const option of require('../server/game/mathVersions').buyBonus(version)) {
     const v = value(option, N, 21, version);
     console.log(`${option.id}. ${option.name.padEnd(20)} average ${v.average.toFixed(1)}x (give or take ${v.stderr.toFixed(1)}) | median ${v.median.toFixed(1)}x | deviation ${v.sd.toFixed(0)}x | cap hit ${v.capped ? `1 in ${Math.round(N / v.capped).toLocaleString('en')}` : 'never'} | fair price at ${target * 100}%: ${(v.average / target).toFixed(0)}x | price ${option.price}x returns ${((v.average / option.price) * 100).toFixed(1)}%`);
   }

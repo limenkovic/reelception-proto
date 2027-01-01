@@ -160,7 +160,43 @@ Math versions:
   spin join the persistent multiplier. Level 3 carries on from level 2's, and it is never
   reset, also back on the lower levels. Uses the `v9` reels. Not calibrated.
 
-In `v7` to `v10` a multiplier is collected only from a winning spin.
+- `v11`: staged. The base game gives 9 / 12 / 15 free spins. Level 1 plays plainly. The
+  emerald (always acts) opens level 2 with 3 spins, carrying the wilds in view; on level
+  2 every wild sticks and the multipliers of a winning spin are collected, while level 2
+  lasts. The emerald there opens level 3 with 1 spin, which keeps level 2's wilds and
+  multiplier; wilds and multiplier symbols that land on it are locked in place to the end
+  of the feature, on every level (a locked multiplier symbol keeps its cell and counts on
+  every winning spin). The buy bonus sells 3, 4 or 5 scatters, as in `v10`. Uses the `v9`
+  reels. Not calibrated.
+
+In `v7` to `v11` a multiplier is collected only from a winning spin.
+
+In `v10` the buy bonus sells scatters instead of levels: the buying spin lands exactly 3,
+4 or 5 (10, 15 or 20 free spins) and nothing is guaranteed after that. Its prices are
+placeholders.
+
+- `custom`: the free spins mechanics are a set of choices made on the tuning screen
+  (`server/game/mechanics.js`): which levels carry a gold R, what the diamond R (level 1,
+  opens level 2) and the emerald R (level 2, opens level 3) carry from the board, whether
+  the diamond needs something to carry and what it does on level 2, whether levels 2 and
+  3 freeze wilds and persist the multiplier on every spin, what is kept when a level
+  ends, and the spins each symbol awards. Winning free spins shows the dialog; level
+  changes show a message only. The buy bonus sells 3, 4 or 5 scatters. It uses the `v9`
+  reels with the gems its choices call for on reel 5.
+
+The server starts on `custom`.
+
+### Tuning screen
+
+`/tune` (linked from the admin page): parameters on the left, simulated stats on the
+right. The parameters are the paytable and the free spins mechanics (two tabs); the
+stats are total, base game and free spins RTP, how often free spins start, and the base
+game hit frequency. Apply runs a simulation of the edited values in a child process
+(1,000,000 base game spins and 100,000 features, a few seconds) without touching the
+running game. A set of values can be saved and loaded by name (`data/tuning/*.json`,
+not in git) and pushed to the server, which then plays the `custom` version with that
+paytable and those mechanics for every new round until it restarts. A push is refused
+while a player is in free spins. The paytable is shared by all math versions.
 
 The gem art is cut from `inbox/symbol_reelception.png` (four materials, one look per
 mode). With cheats on, keys 1, 2 and 3 force gold, diamond and emerald in free spins of a

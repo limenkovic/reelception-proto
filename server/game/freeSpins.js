@@ -7,7 +7,7 @@ const mathVersions = require('./mathVersions');
 const { FREE_SPINS, MAX_WIN, WILD, MULTIPLIER, MULTIPLIER_VALUES, PAYLINES } = config;
 
 // Free spins state is null in the base game, otherwise (plus, in some versions, `frozen`:
-// what each level froze):
+// what each level froze, and `lockedCash`: multiplier symbols locked in place):
 //
 //   counters     Stack of spins left per level: counters[0] is level 1 and the last
 //                entry is the level being played. Moving up a level pushes a new
@@ -42,11 +42,13 @@ function spinsFor(level, scatterCount, math = undefined) {
 // The spin that starts a bought feature: drawn from the scatter-rich base reels until
 // it shows a trigger, so a bought feature starts with 3, 4 or 5 scatters in the same
 // proportions as one won on those reels.
-function triggerRound(bet, rng = engine.defaultRng, math = undefined) {
+// With `scatters` (an option that buys a number of scatters) the spin shows exactly
+// that many.
+function triggerRound(bet, rng = engine.defaultRng, math = undefined, scatters = undefined) {
   const base = mathVersions.baseGame(math);
   for (;;) {
     const round = engine.playRound(bet, rng, base.richStrips);
-    if (round.scatters.count >= base.need) return round;
+    if (scatters ? round.scatters.count === scatters : round.scatters.count >= base.need) return round;
   }
 }
 
@@ -143,7 +145,7 @@ function freezable(grid, what, stickyWilds) {
 // played, or null.
 function gemAward(math, level, scatterSymbols) {
   const gems = mathVersions.gemsFor(math, level);
-  if (!gems) return null;
+  if (!gems || gems.custom) return null; // the custom version works its gem out itself
   if (gems.freeze) {
     const symbol = scatterSymbols.find((s) => gems.symbols[s]);
     if (!symbol) return null;
@@ -209,10 +211,15 @@ function playFreeSpin(state, rng = engine.defaultRng, tweak = null) {
   // guarantee had to put on a reel that is all sticky wilds.
   for (const [reel, row] of state.stickyWilds) grid[reel][row] = WILD;
   for (const [reel, row, symbol] of forced) grid[reel][row] = symbol;
+  // Multiplier symbols locked for good (staged versions) hold their cell.
+  const lockedBefore = state.lockedCash || [];
+  for (const [reel, row] of lockedBefore) grid[reel][row] = MULTIPLIER;
+  const lockedValue = (reel, row) => (lockedBefore.find(([r, w]) => r === reel && w === row) || [])[2];
 
   // On a sticky level every wild in view is locked from now on.
   let stickyWilds = state.stickyWilds;
   let newStickyWilds = [];
+  let frozen = state.frozen;
   if (rules.stickyWilds) {
     const locked = new Set(state.stickyWilds.map(([reel, row]) => `${reel},${row}`));
     newStickyWilds = engine.findSymbol(grid, WILD).filter(([reel, row]) => !locked.has(`${reel},${row}`));
@@ -220,7 +227,7 @@ function playFreeSpin(state, rng = engine.defaultRng, tweak = null) {
   }
 
   const multipliers = engine.findSymbol(grid, MULTIPLIER)
-    .map(([reel, row]) => ({ reel, row, value: drawMultiplier(rng, rules.multiplierValues) }));
+    .map(([reel, row]) => ({ reel, row, value: lockedValue(reel, row) || drawMultiplier(rng, rules.multiplierValues), ...(lockedValue(reel, row) ? { locked: true } : {}) }));
   const fromSymbols = multipliers.reduce((sum, m) => sum + m.value, 0);
 
   const { wins, totalWin: baseWin } = engine.evaluateGrid(grid, state.bet / PAYLINES.length);
@@ -241,30 +248,104 @@ function playFreeSpin(state, rng = engine.defaultRng, tweak = null) {
   // that follow: multipliers into the persistent multiplier, wilds as sticky, or both.
   let gem = gemAward(state.math, level, scatters.symbols);
   let counting = scatters.symbols; // gems that act; one with nothing to freeze does not
-  let frozen = state.frozen;
   const rule = mathVersions.gemsFor(state.math);
   // Some versions collect a multiplier only from a winning spin. A gem that a bought
   // guarantee is waiting for freezes it regardless.
   const awaited = Boolean(state.span && state.span[level + 1]);
   const collectable = rule && rule.multipliersNeedWin && !won ? 0 : fromSymbols;
-  if (gem && gem.freeze) {
+  // Staged versions. Level 2: every wild that lands sticks and the multipliers of a
+  // winning spin are collected, both for as long as level 2 is open. Level 3: wilds
+  // and multiplier symbols that land are locked in place for the rest of the feature
+  // (a locked multiplier symbol keeps its cell and its value, and counts on every
+  // winning spin from then on).
+  let lockedCash = state.lockedCash;
+  if (rule && rule.staged && level >= 2) {
+    const held = new Set(stickyWilds.map(([reel, row]) => `${reel},${row}`));
+    const fresh = engine.findSymbol(grid, WILD).filter(([reel, row]) => !held.has(`${reel},${row}`));
+    newStickyWilds = fresh;
+    stickyWilds = stickyWilds.concat(fresh);
+    if (level === 2) {
+      const collected = won ? multipliers.filter((m) => !m.locked).reduce((sum, m) => sum + m.value, 0) : 0;
+      multiplier += collected;
+      const mine = (frozen || {})[2] || { multiplier: 0, wilds: [] };
+      frozen = { ...(frozen || {}), 2: { multiplier: mine.multiplier + collected, wilds: mine.wilds.concat(fresh) } };
+    } else {
+      lockedCash = lockedBefore.concat(multipliers.filter((m) => !m.locked).map((m) => [m.reel, m.row, m.value]));
+    }
+  }
+  // Custom version: the level's own features, then the gem, as chosen (mechanics.js).
+  let action = null;
+  if (rule && rule.custom) {
+    const m = rule.custom;
+    const record = (lv, value, wilds) => {
+      const mine = (frozen || {})[lv] || { multiplier: 0, wilds: [] };
+      frozen = { ...(frozen || {}), [lv]: { multiplier: mine.multiplier + value, wilds: mine.wilds.concat(wilds) } };
+    };
+    const freshWilds = () => {
+      const held = new Set(stickyWilds.map(([reel, row]) => `${reel},${row}`));
+      return engine.findSymbol(grid, WILD).filter(([reel, row]) => !held.has(`${reel},${row}`));
+    };
+    // Takes the given kinds from the board into level `lv`; returns what was taken.
+    let collected = false; // the multiplier of this spin is taken once only
+    const take = (kinds, lv) => {
+      const wilds = kinds.includes('wilds') ? freshWilds() : [];
+      const value = kinds.includes('multipliers') && won && !collected ? fromSymbols : 0;
+      if (value) collected = true;
+      multiplier += value;
+      newStickyWilds = newStickyWilds.concat(wilds);
+      stickyWilds = stickyWilds.concat(wilds);
+      if (value || wilds.length) record(lv, value, wilds);
+      return { value, wilds: wilds.length };
+    };
+    if (level >= 2) {
+      const own = [m[`l${level}StickyWilds`] && 'wilds', m[`l${level}Persist`] && 'multipliers'].filter(Boolean);
+      take(own, level);
+    }
+    const kindsOf = (carry) => (carry === 'both' ? ['wilds', 'multipliers'] : carry === 'none' ? [] : [carry]);
+    const on = (symbol) => scatters.symbols.includes(symbol);
+    const describeGem = (symbol, lv, spins, got) => ({ symbol, level: lv, spins, freeze: 'both', frozenMultiplier: got.value, frozenWilds: got.wilds });
+    const nothing = { value: 0, wilds: 0 };
+    const has = (kinds) => (kinds.includes('wilds') && freshWilds().length > 0) || (kinds.includes('multipliers') && won && !collected && fromSymbols > 0);
+    if (on('GOLD')) {
+      gem = describeGem('GOLD', level, m.spins.gold, nothing);
+      action = { type: 'add', spins: m.spins.gold };
+    } else if (on('DIAMOND') && level === 1) {
+      const kinds = kindsOf(m.diamondCarries);
+      if (!m.diamondNeedsFeature || has(kinds)) {
+        gem = describeGem('DIAMOND', 2, m.spins.diamond, take(kinds, 2));
+        action = { type: 'up', spins: m.spins.diamond };
+      }
+    } else if (on('DIAMOND') && level === 2 && m.diamondL2 !== 'no') {
+      const kinds = m.diamondL2 === 'spins' ? [] : kindsOf(m.diamondCarries);
+      const spins = m.diamondL2 === 'refreeze' ? 0 : m.spins.diamondLevel2;
+      const needs = m.diamondL2 === 'refreeze' || (m.diamondL2 === 'both' && m.diamondNeedsFeature);
+      if (!needs || has(kinds)) {
+        gem = describeGem('DIAMOND', 2, spins, take(kinds, 2));
+        if (spins) action = { type: 'add', spins };
+      }
+    } else if (on('EMERALD') && level === 2) {
+      gem = describeGem('EMERALD', 3, m.spins.emerald, take(kindsOf(m.emeraldCarries), 3));
+      action = { type: 'up', spins: m.spins.emerald };
+    }
+  }
+  if (gem && gem.freeze && !(rule && rule.custom)) {
     const kinds = rule.gemKinds || (gem.freeze === 'both' ? ['multipliers', 'wilds'] : [gem.freeze]);
     const value = kinds.includes('multipliers') ? (awaited ? fromSymbols : collectable) : 0;
-    const locked = new Set(state.stickyWilds.map(([reel, row]) => `${reel},${row}`));
+    const locked = new Set(stickyWilds.map(([reel, row]) => `${reel},${row}`));
     const wilds = kinds.includes('wilds')
       ? engine.findSymbol(grid, WILD).filter(([reel, row]) => !locked.has(`${reel},${row}`)) : [];
-    if (!value && !wilds.length) {
+    if (!value && !wilds.length && !rule.always) {
       counting = counting.filter((s) => s !== gem.symbol);
       gem = null;
     } else {
       multiplier += value;
-      newStickyWilds = wilds;
-      stickyWilds = state.stickyWilds.concat(wilds);
+      newStickyWilds = newStickyWilds.concat(wilds);
+      stickyWilds = stickyWilds.concat(wilds);
       if (gem.freeze === 'both') {
         gem.frozenMultiplier = value;
         gem.frozenWilds = wilds.length;
         // Both kinds per level: remember what this level froze, to take it back when it ends.
-        frozen = { ...(state.frozen || {}), [gem.level]: { multiplier: value, wilds } };
+        frozen = { ...(frozen || {}), [gem.level]: { multiplier: value, wilds } };
       } else {
         gem.frozen = gem.freeze === 'multipliers' ? value : wilds.length;
       }
@@ -288,7 +369,7 @@ function playFreeSpin(state, rng = engine.defaultRng, tweak = null) {
   }
   const outcome = capped
     ? { freeSpins: null, feature: { type: 'end', level, totalWin: state.totalWin + totalWin, capped: true } }
-    : afterFreeSpin({ ...state, multiplier, stickyWilds, played, ...(frozen ? { frozen } : {}) }, scatters.count, totalWin, counting);
+    : afterFreeSpin({ ...state, multiplier, stickyWilds, played, ...(frozen ? { frozen } : {}), ...(lockedCash ? { lockedCash } : {}) }, scatters.count, totalWin, counting, action);
 
   // A guaranteed level has been reached (forced or by itself): it needs no more
   // forcing, and the next guaranteed level starts its own count.
@@ -313,6 +394,7 @@ function playFreeSpin(state, rng = engine.defaultRng, tweak = null) {
     multiplier: { persistentBefore: state.multiplier, fromSymbols, applied, persistent: multiplier },
     stickyWilds,
     newStickyWilds,
+    lockedCash: lockedCash || [], // staged versions: [reel, row, value] of multiplier symbols locked for good
     gem, // gem versions: what the gem in view gave
     freeSpins: outcome.freeSpins,
     feature: outcome.feature,
@@ -321,7 +403,9 @@ function playFreeSpin(state, rng = engine.defaultRng, tweak = null) {
 
 // Counter bookkeeping after a free spin: use up one spin of the current level and add
 // the win, then apply scatters, then drop any levels that have run out.
-function afterFreeSpin(state, scatterCount, win, scatterSymbols = []) {
+// `action` (custom version): what the gem in view does to the counters, worked out by
+// playFreeSpin: { type: 'add' | 'up', spins }.
+function afterFreeSpin(state, scatterCount, win, scatterSymbols = [], action = null) {
   const counters = state.counters.slice();
   const top = counters.length - 1;
   counters[top] -= 1;
@@ -330,7 +414,15 @@ function afterFreeSpin(state, scatterCount, win, scatterSymbols = []) {
 
   const gems = mathVersions.gemsFor(state.math, counters.length);
   const levelUpSpins = gems ? 0 : spinsFor(counters.length + 1, scatterCount, state.math);
-  if (gems) {
+  if (gems && gems.custom) {
+    if (action && action.type === 'up') {
+      counters.push(action.spins);
+      feature = { type: 'levelUp', level: counters.length, awarded: action.spins };
+    } else if (action) {
+      counters[top] += action.spins;
+      feature = { type: 'retrigger', level: counters.length, awarded: action.spins, added: counters.map((_, i) => (i === top ? action.spins : 0)) };
+    }
+  } else if (gems) {
     // Gem versions: the one gem in view adds its spins to its level, and moves the
     // game up when that is the level above.
     const symbol = scatterSymbols.find((s) => gems.symbols[s]);
@@ -382,8 +474,28 @@ function afterFreeSpin(state, scatterCount, win, scatterSymbols = []) {
   }
   if (counters.length < finishedLevel) {
     feature = { type: 'levelDown', level: counters.length, remaining: counters[counters.length - 1] };
-    // Freeze versions: what a level froze is reset when the level ends.
-    if (gems && gems.freeze) {
+    // Custom version: what an ended level built up goes, or is kept, as chosen.
+    if (gems && gems.custom) {
+      const m = gems.custom;
+      const frozen = { ...(next.frozen || {}) };
+      const drop = (mine) => {
+        const gone = new Set(mine.wilds.map(([reel, row]) => `${reel},${row}`));
+        next.multiplier -= mine.multiplier;
+        next.stickyWilds = next.stickyWilds.filter(([reel, row]) => !gone.has(`${reel},${row}`));
+      };
+      for (let ended = finishedLevel; ended > counters.length; ended--) {
+        const mine = frozen[ended] || { multiplier: 0, wilds: [] };
+        delete frozen[ended];
+        if (ended === 3 && m.keepL3 === 'lvl2') {
+          // Now part of what level 2 holds, and goes (or stays) with it.
+          const two = frozen[2] || { multiplier: 0, wilds: [] };
+          frozen[2] = { multiplier: two.multiplier + mine.multiplier, wilds: two.wilds.concat(mine.wilds) };
+        } else if (ended === 3 ? m.keepL3 === 'no' : !m.keepL2) {
+          drop(mine);
+        }
+      }
+      next.frozen = frozen;
+    } else if (gems && gems.freeze) {
       for (let ended = counters.length + 1; ended <= finishedLevel; ended++) {
         if (gems.freeze[ended] === 'both') {
           const mine = (next.frozen || {})[ended] || { multiplier: 0, wilds: [] };
