@@ -21,12 +21,14 @@ const reels = (make) => [0, 1, 2, 3, 4].map(make);
 // Low paying J Q K A, high paying SOLDIER ARCHITECT HACKER, then BOSS and AGENT, which
 // pay more and are rarer.
 
-// Base game: mostly low symbols, few portraits. Wilds are the main dial for the line
-// return. The reels are long, so that one scatter per reel makes a natural trigger
-// rare; the scatter-rich copy (five per reel) brings most of the features.
-const BASE = { J: 13, Q: 12, K: 12, A: 11, SOLDIER: 4, ARCHITECT: 4, HACKER: 3, BOSS: 2, AGENT: 2 };
-const BASE_WILDS = [2, 3, 3, 1, 1];
-const baseReel = (i, scatters) => ({ ...BASE, ...(i % 2 ? { J: BASE.J + 1 } : {}), WILD: BASE_WILDS[i], SILVER: scatters });
+// Base game: the symbols step down evenly from the lowest paying to the highest, so
+// every symbol is a little rarer than the one before it (also where two pay the same)
+// and the portraits come up often enough to matter. Wilds are the main dial for the
+// line return. One scatter per reel makes a natural trigger rare; the scatter-rich
+// copy (five per reel) brings most of the features.
+const BASE = { J: 11, Q: 10, K: 9, A: 8, SOLDIER: 7, ARCHITECT: 6, HACKER: 5, BOSS: 4, AGENT: 3 };
+const BASE_WILDS = [3, 4, 4, 3, 2];
+const baseReel = (i, scatters) => ({ ...BASE, WILD: BASE_WILDS[i], SILVER: scatters });
 
 // Free spins: the first three reels are packed with J and Q, so small wins come up
 // often; reels 4 and 5 are an even mix, so longer wins stay rare. Every level carries
