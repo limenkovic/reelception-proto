@@ -8,15 +8,17 @@ const REELS = 5;
 const ROWS = 3;
 
 const WILD = 'WILD';
-const SCATTER = 'BONUS';
 const MULTIPLIER = 'CASH';
-// Every symbol that acts as a scatter: BONUS, and the four gems of the gem math
-// versions (server/game/mathVersions.js). None of them pays or forms a line, and
+// The scatters, all drawn as the letter R. None of them pays or forms a line, and
 // wilds do not stand in for them.
-const SCATTERS = [SCATTER, 'SILVER', 'GOLD', 'DIAMOND', 'EMERALD'];
+//   SILVER   base game, every reel: three or more start free spins
+//   DIAMOND  free spins level 1, reel 5: opens level 2
+//   EMERALD  free spins level 2, reel 5: opens level 3
+const SCATTER = 'SILVER';
+const SCATTERS = [SCATTER, 'DIAMOND', 'EMERALD'];
 
 // Display names. The client loads art from assets/symbols/<id in lowercase>.png.
-// BONUS is the scatter. CASH is the multiplier symbol, on the reels in free spins only.
+// CASH is the multiplier symbol, on the reels in free spins only.
 const SYMBOLS = {
   J: { name: 'Jack' },
   Q: { name: 'Queen' },
@@ -28,12 +30,10 @@ const SYMBOLS = {
   HACKER: { name: 'Hacker' },
   AGENT: { name: 'Agent' },
   WILD: { name: 'Wild' },
-  BONUS: { name: 'Bonus' },
   CASH: { name: 'Multiplier' },
-  SILVER: { name: 'Silver' },
-  GOLD: { name: 'Gold' },
-  DIAMOND: { name: 'Diamond' },
-  EMERALD: { name: 'Emerald' },
+  SILVER: { name: 'Silver R' },
+  DIAMOND: { name: 'Diamond R' },
+  EMERALD: { name: 'Emerald R' },
 };
 
 // Payouts as multiples of the line bet, indexed by count of matching symbols (3, 4, 5).
@@ -52,11 +52,13 @@ const PAYTABLE = {
 
 // Multiplier symbols (CASH) are on the free spins reels only. They pay nothing, do not
 // form lines and wilds do not stand in for them. Each one lands with a value drawn
-// from this table ([value, weight]; a higher weight is more likely).
-const MULTIPLIER_VALUES = [
-  [2, 900], [3, 600], [4, 250], [5, 150], [8, 60], [10, 30],
-  [15, 8], [20, 4], [25, 2], [50, 1], [75, 1], [100, 1],
-];
+// from its level's table ([value, weight]; a higher weight is more likely): x2 to x10
+// on level 1, x5 to x20 on level 2, x10 to x100 on level 3.
+const MULTIPLIER_VALUES = {
+  1: [[2, 900], [3, 600], [4, 250], [5, 150], [8, 60], [10, 30]],
+  2: [[5, 150], [8, 60], [10, 30], [15, 8], [20, 4]],
+  3: [[10, 30], [15, 8], [20, 4], [25, 2], [50, 1], [75, 1], [100, 1]],
+};
 
 // Each payline is the row index (0 = top) to read on each of the 5 reels.
 const PAYLINES = [
@@ -78,9 +80,6 @@ const BETS = [20, 50, 100, 200, 500];
 const DEFAULT_BET = 100;
 const START_BALANCE = 100000;
 
-// Free spins. Scatters count anywhere in the window; a reel can show at most one.
-// Levels stack: moving up a level pauses the current one, and when the new level's
-// spins run out the game drops back and plays the spins that were left.
 // Most a round can pay, in bets. A round is a paid spin plus the free spins it leads
 // to. When the free spins reach the cap they pay up to it and end at once.
 const MAX_WIN = 20000;
@@ -90,51 +89,29 @@ const MAX_WIN = 20000;
 // base reels, whatever happened before. The ordinary reels carry one scatter each, so
 // they rarely trigger; the rich reels bring most of the features and, more often,
 // two scatters and the anticipation that goes with them.
-const RICH_REELS = { chance: 0.081 };
+const RICH_REELS = { chance: 0.1055 };
 
-// Buy bonus: pay `price` bets for a spin that starts free spins. `guarantee` lists the
-// levels that are sure to be reached: a spin on the level below that does not trigger
-// the level by itself may be forced to, with a chance rising in a straight line from 0
-// on that level's first spin to certain on its last (freeSpins.guaranteeBoost).
-const BUY_BONUS = [
-  { id: 1, name: 'Free spins', text: 'Starts free spins on level 1.', price: 100, guarantee: [] },
-  { id: 2, name: 'Level 2 guaranteed', text: 'Level 2 is sure to be triggered during level 1.', price: 245, guarantee: [2] },
-  { id: 3, name: 'Level 3 guaranteed', text: 'Level 2 is sure to come during level 1, then level 3 during level 2.', price: 775, guarantee: [2, 3] },
-];
-
+// Free spins (server/game/freeSpins.js has the rules). Levels stack: moving up pauses
+// the level below, and when the upper level's spins run out play drops back to the
+// spins that were left. The numbers of spins can be changed while the server runs
+// (tuning screen).
 const FREE_SPINS = {
   levels: 3,
-  // Level being entered -> scatter count -> spins awarded for that level.
-  awards: {
-    1: { 3: 10, 4: 12, 5: 15 }, // base game -> level 1
-    2: { 3: 6, 4: 8, 5: 10 }, // level 1 -> level 2
-    3: { 3: 3 }, // level 2 -> level 3: always 3 spins
-  },
-  // Retrigger per level: this many scatters (short of a level-up) add spins. `spins`
-  // lists what is added to each level's counter, level 1 first; the last entry is the
-  // level being played. The scatter counts match where the scatter sits on each
-  // level's reels (see reelsets.js): every reel on level 1, reels 1, 3 and 5 on
-  // level 2, reel 3 only on level 3.
-  retrigger: {
-    1: { scatters: 2, spins: [1] },
-    2: { scatters: 2, spins: [3, 1] },
-    3: { scatters: 1, spins: [9, 3, 1] },
-  },
-  // What each level adds. On every level the multipliers on a winning spin are added
-  // together and multiply that spin's win.
-  //   persistMultipliers: those multipliers are also added to a multiplier that stays
-  //                       for the rest of the feature.
-  //   stickyWilds:        wilds that land stay in place for the rest of the feature.
-  // Whatever has been built up carries over to every level played afterwards.
-  rules: {
-    1: {},
-    2: { persistMultipliers: true },
-    // Level 3 wilds are not on the reel strips. Each reel lands one with the chance
-    // given in wildChance (percent, reel 1 first), less wildChanceStep for every
-    // sticky wild already on that reel.
-    3: { stickyWilds: true, wildChance: [10, 20, 20, 25, 25], wildChanceStep: 5 },
-  },
+  // Spins on level 1 for this many scatters in the base game.
+  awards: { 3: 9, 4: 12, 5: 15 },
+  // Spins a level starts with when its R lands on the level below.
+  levelSpins: { 2: 3, 3: 1 },
+  // The R on reel 5 that opens the next level, by the level it lands on.
+  opens: { 1: 'DIAMOND', 2: 'EMERALD' },
 };
+
+// Buy bonus: pay `price` bets for a spin that lands exactly `scatters` scatters and so
+// starts free spins with the spins that number gives. Prices are placeholders.
+const BUY_BONUS = [
+  { id: 1, scatters: 3, price: 100 },
+  { id: 2, scatters: 4, price: 150 },
+  { id: 3, scatters: 5, price: 200 },
+];
 
 // Reel strips live in reelsets.js, one set per game mode.
 const MODES = ['base', 'fs1', 'fs2', 'fs3'];

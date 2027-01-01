@@ -1,6 +1,6 @@
 'use strict';
 
-// Tuning screen. The left side edits a parameter set ({ paytable, mechanics }); Apply sends
+// Tuning screen. The left side edits a parameter set ({ paytable, spins }); Apply sends
 // it to the server, which simulates the base game and the free spins separately and
 // returns the stats shown on the right. Sets can be saved, loaded, and pushed live.
 
@@ -36,7 +36,7 @@ function readParams() {
       paytable[symbol][count] = value;
     }
   }
-  const mechanics = {};
+  const spins = {};
   for (const field of mechanicsFields()) {
     let value;
     if (field.type === 'checkbox') value = field.checked;
@@ -44,12 +44,12 @@ function readParams() {
       value = Number(field.value);
       if (field.value.trim() === '' || !Number.isInteger(value) || value < 1) return null;
     } else value = field.value;
-    setPath(mechanics, field.dataset.key, value);
+    setPath(spins, field.dataset.key, value);
   }
-  return { paytable, mechanics };
+  return { paytable, spins };
 }
 
-// The mechanics controls: each names the choice it edits in data-key ("spins.base.3").
+// The spins inputs: each names the value it edits in data-key ("base.3").
 const mechanicsFields = () => [...document.querySelectorAll('#tab-mechanics [data-key]')];
 const getPath = (object, key) => key.split('.').reduce((o, part) => (o == null ? o : o[part]), object);
 function setPath(object, key, value) {
@@ -71,7 +71,7 @@ function markChanges() {
     }
   }
   for (const field of mechanicsFields()) {
-    const differs = !state.applied || fieldValue(field) !== getPath(state.applied.mechanics, field.dataset.key);
+    const differs = !state.applied || fieldValue(field) !== getPath(state.applied.spins, field.dataset.key);
     if (field.type === 'checkbox') field.parentElement.classList.toggle('changed-box', differs);
     else field.classList.toggle('changed', differs);
     changed = changed || differs;
@@ -81,7 +81,7 @@ function markChanges() {
 
 function showParams(params) {
   for (const field of mechanicsFields()) {
-    const value = getPath(params.mechanics, field.dataset.key);
+    const value = getPath(params.spins, field.dataset.key);
     if (field.type === 'checkbox') field.checked = Boolean(value);
     else field.value = value;
   }
@@ -175,7 +175,7 @@ async function init() {
   $('push').addEventListener('click', async () => {
     const params = readParams();
     if (!params) return setStatus('Every payout must be a whole number, 0 or more, and every number of spins 1 or more.', true);
-    if (!window.confirm('Make the game use this paytable and these free spins mechanics for every round from now on?')) return undefined;
+    if (!window.confirm('Make the game use this paytable and these spins for every round from now on?')) return undefined;
     try { await api('/api/tune/push', params); setStatus('Pushed: the game now runs on these values.'); } catch (err) { setStatus(err.message, true); }
     return undefined;
   });

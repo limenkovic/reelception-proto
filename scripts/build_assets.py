@@ -215,6 +215,26 @@ def build_gems():
             cut_symbol(sheet, left, top, right, bottom, out_dir / folder / f"{name}.png")
 
 
+LOCK_ALPHA_FLOOR = 235  # the sheet has a faint coloured haze around the chains
+LOCK_SIZE = 360
+
+
+def build_locks():
+    """Cuts the chain-and-padlock frames laid over frozen wilds: silver left, gold right."""
+    sheet = Image.open(INBOX / "lock_overlay_1.png").convert("RGBA")
+    half = sheet.width // 2
+    for name, left in (("silver", 0), ("gold", half)):
+        im = sheet.crop((left, 0, left + half, sheet.height))
+        im.putalpha(im.getchannel("A").point(lambda a: 0 if a < LOCK_ALPHA_FLOOR else 255))
+        im = drop_specks(im)
+        im = im.crop(im.getbbox())
+        side = max(im.size)
+        canvas = Image.new("RGBA", (side, side), (0, 0, 0, 0))
+        canvas.paste(im, ((side - im.width) // 2, (side - im.height) // 2))
+        canvas.resize((LOCK_SIZE, LOCK_SIZE), Image.LANCZOS).save(OUT / f"lock_{name}.png", optimize=True)
+        print(f"lock_{name}.png: {im.width}x{im.height}")
+
+
 def key_out_magenta(im):
     """Turns the magenta backdrop transparent, with a soft edge and no pink fringe."""
     rgb = im.convert("RGB").tobytes()
@@ -259,5 +279,6 @@ if __name__ == "__main__":
         build_background(source, target)
     build_symbols()
     build_gems()
+    build_locks()
     build_dialogs()
     copy_themes()

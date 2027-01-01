@@ -105,40 +105,45 @@ body {
 
 .fs-banner b { display: inline-block; }
 
-/* Persistent multiplier badge, to the left of the reel window. */
-.multiplier {
+/* Collected multipliers, to the left of the reel window: a silver box (held while
+   level 2 is open) above a gold one (held to the end of the feature). Each is the
+   chain frame that also marks the frozen wilds, with the value inside. */
+.locks {
   position: absolute;
   left: 9.6%;
   top: 50%;
   transform: translate(-50%, -50%);
   display: flex;
   flex-direction: column;
+  gap: 1cqw;
+}
+.lock-box {
+  width: 9cqw;
+  aspect-ratio: 1;
+  display: flex;
   align-items: center;
-  gap: 0.3cqw;
-  padding: 1cqw 1.6cqw;
-  border: 0.15cqw solid #c9a24a;
-  border-radius: 1.2cqw;
-  background: rgba(14, 16, 12, 0.85);
-  box-shadow: 0 0.6cqw 2cqw rgba(0, 0, 0, 0.6);
+  justify-content: center;
+  background: radial-gradient(closest-side, rgba(14, 16, 12, 0.85) 80%, transparent) center / 86% 86% no-repeat;
+  position: relative;
 }
-
-.multiplier[hidden] { display: none; }
-
-.multiplier-label {
-  font-size: 1.1cqw;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  opacity: 0.8;
+.lock-box::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: center / contain no-repeat;
 }
-
-.multiplier-value {
-  font-size: 3.6cqw;
+.lock-box[data-lock='silver']::after { background-image: url('assets/lock_silver.png'); }
+.lock-box[data-lock='gold']::after { background-image: url('assets/lock_gold.png'); }
+.lock-box[hidden] { display: none; }
+.lock-value {
+  font-size: 2.8cqw;
   font-weight: 800;
   line-height: 1;
-  color: var(--accent);
-  text-shadow: var(--glow);
   font-variant-numeric: tabular-nums;
+  text-shadow: 0 0.15cqw 0.5cqw rgba(0, 0, 0, 0.9);
 }
+.lock-box[data-lock='silver'] .lock-value { color: #e4e9ee; }
+.lock-box[data-lock='gold'] .lock-value { color: #ffd65a; }
 
 /* Reel window: x 343-1328, y 223-742. Five equal reels; the vertical dividers are in
    the art. Each reel clips a strip of symbols that scrolls as one piece. */
@@ -230,18 +235,22 @@ body {
 
 .mult:empty { display: none; }
 
-/* Wilds locked in place on level 3 get a frame. While the reel spins, a pinned copy
-   (.sticky-pin) covers the position so the wild appears to stay put. */
+/* Frozen wilds carry a chain and padlock: silver while level 2 holds them, gold when
+   level 3 locked them for good. While the reel spins, a pinned copy (.sticky-pin)
+   covers the position so the wild appears to stay put. */
 .cell.sticky::before,
 .sticky-pin::before {
   content: '';
   position: absolute;
-  inset: 2%;
-  border: 0.22cqw solid #58d8e6;
-  border-radius: 0.5cqw;
-  box-shadow: 0 0 0.9cqw rgba(88, 216, 230, 0.75), inset 0 0 1.1cqw rgba(88, 216, 230, 0.4);
+  inset: 0;
+  z-index: 2;
+  background: center / contain no-repeat;
   pointer-events: none;
 }
+.cell[data-lock='silver']::before,
+.sticky-pin[data-lock='silver']::before { background-image: url('assets/lock_silver.png'); }
+.cell[data-lock='gold']::before,
+.sticky-pin[data-lock='gold']::before { background-image: url('assets/lock_gold.png'); }
 
 .sticky-pin {
   position: absolute;
@@ -261,6 +270,8 @@ body {
 }
 
 .reel.spinning .sticky-pin { display: flex; }
+/* The cells themselves move while the reel spins; only the pin keeps its lock. */
+.reel.spinning .cell.sticky::before { display: none; }
 
 /* Colour of an empty reel cell in each layout, used behind a pinned wild. */
 .stage[data-mode='base'] { --cell-bg: #4b4b4b; }

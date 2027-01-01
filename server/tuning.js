@@ -3,23 +3,23 @@
 // Tuning screen backend: runs a simulation for a set of parameters without touching
 // the running game, keeps saved parameter sets on disk, and puts a set live.
 //
-// A parameter set is { paytable, mechanics }: the paytable (symbol -> { 3, 4, 5 } in
-// line bets) and the free spins mechanics choices (game/mechanics.js). It is played on
-// the custom math version. The simulation runs in a child process
+// A parameter set is { paytable, spins }: the paytable (symbol -> { 3, 4, 5 } in line
+// bets) and the free spins awarded: spins.base for 3, 4 and 5 scatters in the base
+// game, spins.level2 and spins.level3 for what those levels start with. The simulation runs in a child process
 // (scripts/tune_worker.js), so the game stays responsive and its paytable untouched.
 
 const fs = require('fs');
 const path = require('path');
 const { fork } = require('child_process');
 const config = require('./game/config');
-const mathVersions = require('./game/mathVersions');
-const mechanicsLib = require('./game/mechanics');
 
 const SAVE_DIR = path.join(__dirname, '..', 'data', 'tuning');
 const WORKER = path.join(__dirname, '..', 'scripts', 'tune_worker.js');
 const SIM_TIMEOUT_MS = 120000;
 const COUNTS = [3, 4, 5];
 const MAX_PAY = 100000;
+const MAX_SPINS = 50;
+let revision = 1; // goes up with every push, so open games fetch the rules again
 
 // Returns a clean copy of the paytable, or null if it is not one: every paying symbol
 // with a whole, non-negative payout for 3, 4 and 5 of a kind.
@@ -39,21 +39,43 @@ function cleanPaytable(paytable) {
   return out;
 }
 
+// Returns a clean copy of the spins awarded, or null: whole numbers from 1 to MAX_SPINS.
+function cleanSpins(spins) {
+  const ok = (value) => Number.isInteger(value) && value >= 1 && value <= MAX_SPINS;
+  if (!spins || typeof spins !== 'object' || !spins.base) return null;
+  const base = {};
+  for (const count of COUNTS) {
+    if (!ok(spins.base[count])) return null;
+    base[count] = spins.base[count];
+  }
+  return ok(spins.level2) && ok(spins.level3) ? { base, level2: spins.level2, level3: spins.level3 } : null;
+}
+
+// Puts a parameter set into the game config of this process.
+function applyTo(params) {
+  for (const [symbol, row] of Object.entries(params.paytable)) Object.assign(config.PAYTABLE[symbol], row);
+  Object.assign(config.FREE_SPINS.awards, params.spins.base);
+  config.FREE_SPINS.levelSpins[2] = params.spins.level2;
+  config.FREE_SPINS.levelSpins[3] = params.spins.level3;
+}
+
 // Returns a clean parameter set, or null.
 function cleanParams(params) {
   const paytable = cleanPaytable(params && params.paytable);
-  return paytable ? { paytable, mechanics: mechanicsLib.clean(params.mechanics) } : null;
+  const spins = cleanSpins(params && params.spins);
+  return paytable && spins ? { paytable, spins } : null;
 }
 
 // The parameters the game runs on now.
-const liveParams = () => ({ paytable: cleanPaytable(config.PAYTABLE), mechanics: mathVersions.getMechanics() });
+const liveParams = () => ({
+  paytable: cleanPaytable(config.PAYTABLE),
+  spins: { base: { ...config.FREE_SPINS.awards }, level2: config.FREE_SPINS.levelSpins[2], level3: config.FREE_SPINS.levelSpins[3] },
+});
 
-// Puts a parameter set live: the paytable for every round from now on (it is shared by
-// all math versions), the mechanics, and the custom version as the one in use.
+// Puts a parameter set live, for every round from now on.
 function push(params) {
-  for (const [symbol, row] of Object.entries(params.paytable)) Object.assign(config.PAYTABLE[symbol], row);
-  mathVersions.setMechanics(params.mechanics);
-  mathVersions.select(mathVersions.CUSTOM_ID);
+  applyTo(params);
+  revision += 1;
 }
 
 // Runs the simulation for a parameter set; resolves with its stats.
@@ -87,4 +109,4 @@ function load(name) {
   return cleanParams(JSON.parse(fs.readFileSync(fileFor(name), 'utf8')));
 }
 
-module.exports = { cleanParams, cleanName, liveParams, push, simulate, listSaved, save, load };
+module.exports = { cleanParams, cleanName, liveParams, applyTo, push, revision: () => revision, simulate, listSaved, save, load };

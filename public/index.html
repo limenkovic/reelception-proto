@@ -24,10 +24,11 @@
     <!-- One counter per level in play, filled in by main.js. The last one is the current level. -->
     <div class="fs-banner" id="fs-banner" hidden></div>
 
-    <!-- Persistent multiplier built up on level 2, shown once there is one. -->
-    <div class="multiplier" id="multiplier" hidden>
-      <span class="multiplier-label">Multiplier</span>
-      <span class="multiplier-value" id="multiplier-value"></span>
+    <!-- Collected multipliers: silver is held while level 2 is open, gold (level 3) to
+         the end of the feature. Each shows once it holds something. -->
+    <div class="locks" id="locks">
+      <div class="lock-box" id="silver-box" data-lock="silver" hidden><span class="lock-value" id="silver-value"></span></div>
+      <div class="lock-box" id="gold-box" data-lock="gold" hidden><span class="lock-value" id="gold-value"></span></div>
     </div>
 
     <div class="reels" id="reels"></div>

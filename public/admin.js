@@ -1,6 +1,6 @@
 'use strict';
 
-// Admin page: players with their figures, balance top-up and the math version in use.
+// Admin page: players with their figures, and balance top-up.
 // Prototype only: there is no login. The list refreshes by itself.
 
 const REFRESH_MS = 2000;
@@ -8,7 +8,6 @@ const ACTIVE_MS = 60000; // a player seen within this time counts as active
 
 const el = {
   status: document.getElementById('status'),
-  versions: document.getElementById('versions'),
   count: document.getElementById('count'),
   totals: document.getElementById('totals'),
   rows: document.getElementById('rows'),
@@ -42,32 +41,6 @@ function cell(className, text) {
   if (className) td.className = className;
   td.textContent = text;
   return td;
-}
-
-function renderVersions(math) {
-  el.versions.replaceChildren(...math.versions.map((v) => {
-    const label = document.createElement('label');
-    label.className = `version${v.id === math.current ? ' current' : ''}`;
-    const radio = document.createElement('input');
-    radio.type = 'radio';
-    radio.name = 'math';
-    radio.checked = v.id === math.current;
-    radio.addEventListener('change', () => act(() => call('/api/admin/math', { id: v.id })));
-    const name = document.createElement('span');
-    name.className = 'name';
-    name.textContent = `${v.name} (${v.id})`;
-    const desc = document.createElement('span');
-    desc.className = 'desc';
-    desc.textContent = v.description;
-    label.append(radio, name, desc);
-    if (v.id === math.current) {
-      const tag = document.createElement('span');
-      tag.className = 'tag';
-      tag.textContent = 'In use';
-      label.append(tag);
-    }
-    return label;
-  }));
 }
 
 function renderPlayers(state) {
@@ -141,7 +114,6 @@ function renderPlayers(state) {
       cell('num', money(p.bet)),
       cell('num', money(p.won)),
       rtp,
-      cell('', p.mathVersion),
       cell('', ago(state.now - p.lastSeen)),
       top,
     );
@@ -150,7 +122,6 @@ function renderPlayers(state) {
 }
 
 function render(state) {
-  renderVersions(state.math);
   renderPlayers(state);
   el.status.className = 'status';
   el.status.textContent = `Updated ${new Date().toLocaleTimeString()}`;

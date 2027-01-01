@@ -86,12 +86,12 @@ test('multiplier symbols pay nothing, do not form lines and wilds do not stand i
 });
 
 test('scatters pay nothing on a line and wilds do not stand in for them', () => {
-  assert.equal(evaluateLine(['BONUS', 'BONUS', 'BONUS', 'BONUS', 'BONUS']).multiplier, 0);
-  assert.equal(evaluateLine(['BONUS', 'WILD', 'WILD', 'J', 'J']).multiplier, 0);
+  assert.equal(evaluateLine(['SILVER', 'SILVER', 'SILVER', 'SILVER', 'SILVER']).multiplier, 0);
+  assert.equal(evaluateLine(['SILVER', 'WILD', 'WILD', 'J', 'J']).multiplier, 0);
 });
 
 test('there is a reel set of five reels for each of the four modes, plus the scatter-rich base set', () => {
-  assert.deepEqual(Object.keys(config.REEL_SETS).sort(), [...config.MODES, 'baseRich', 'fs2b', 'fs3b', 'baseG', 'baseRichG', 'fs1g', 'fs2g', 'fs3g', 'fs2gb', 'fs3gb', 'fs1h', 'fs2h', 'fs3h', 'fs1i', 'fs2i', 'fs3i', 'fs1j', 'fs2j', 'fs3j', 'fs1k', 'fs2k', 'fs3k', 'fs1l', 'fs2l', 'fs3l'].sort());
+  assert.deepEqual(Object.keys(config.REEL_SETS).sort(), [...config.MODES, 'baseRich'].sort());
   for (const mode of Object.keys(config.REEL_SETS)) {
     assert.equal(config.REEL_SETS[mode].length, config.REELS, mode);
     for (const strip of config.REEL_SETS[mode]) assert.ok(strip.length >= config.ROWS, mode);
@@ -120,11 +120,11 @@ test('reel sets only use known symbols', () => {
 });
 
 test('no reel in any mode can show two scatters at once', () => {
-  for (const mode of config.MODES) {
+  for (const mode of Object.keys(config.REEL_SETS)) {
     config.REEL_SETS[mode].forEach((strip, reel) => {
       for (let stop = 0; stop < strip.length; stop++) {
         const window = [0, 1, 2].map((row) => strip[(stop + row) % strip.length]);
-        assert.ok(window.filter((s) => s === config.SCATTER).length <= 1, `${mode} reel ${reel + 1} stop ${stop}`);
+        assert.ok(window.filter((s) => config.SCATTERS.includes(s)).length <= 1, `${mode} reel ${reel + 1} stop ${stop}`);
       }
     });
   }
@@ -134,4 +134,12 @@ test('every bet splits into a whole number of cents per line', () => {
   for (const bet of config.BETS) {
     assert.ok(Number.isInteger(bet / config.PAYLINES.length), String(bet));
   }
+});
+
+test('the R that opens a level sits on reel 5 of the level below only', () => {
+  const where = (symbol) => Object.keys(config.REEL_SETS).flatMap((mode) =>
+    config.REEL_SETS[mode].map((strip, reel) => (strip.includes(symbol) ? `${mode}:${reel + 1}` : null)).filter(Boolean));
+  assert.deepEqual(where('DIAMOND'), ['fs1:5']);
+  assert.deepEqual(where('EMERALD'), ['fs2:5']);
+  assert.deepEqual(where('SILVER').filter((at) => at.startsWith('fs')), []);
 });

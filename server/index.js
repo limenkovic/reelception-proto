@@ -6,13 +6,13 @@ const express = require('express');
 const config = require('./game/config');
 const engine = require('./game/engine');
 const freeSpins = require('./game/freeSpins');
-const mathVersions = require('./game/mathVersions');
+const tuning = require('./tuning');
 
 // Testing aid, off unless the server is started with --cheats=1 (or the environment
 // variable CHEATS=1): a spin request may then carry `force`, see forcedGrid below.
 const CHEATS = process.argv.includes('--cheats=1') || process.env.CHEATS === '1';
 
-const API_VERSION = 6; // keep in step with API_VERSION in public/main.js
+const API_VERSION = 7; // keep in step with API_VERSION in public/main.js
 
 const app = express();
 app.use(express.json());
@@ -36,7 +36,6 @@ function createSession() {
     player: `P${++players}`, // short name shown in the game and on the admin page
     balance: config.START_BALANCE,
     freeSpins: null,
-    mathVersion: mathVersions.current().id, // version of the round last started
     createdAt: now,
     lastSeen: now,
     // Figures for the admin page; money in cents.
@@ -46,9 +45,7 @@ function createSession() {
   return session;
 }
 
-// A paid round starts: it is played on the math version current right now.
 function startRound(session, cost) {
-  session.mathVersion = mathVersions.current().id;
   session.balance -= cost;
   session.stats.rounds += 1;
   session.stats.bet += cost;
@@ -60,16 +57,14 @@ function pay(session, amount) {
   session.stats.won += amount;
 }
 
-// The version a player is on: that of the feature in progress, else the current one.
-function publicMath(session) {
-  const inFeature = session && session.freeSpins && mathVersions.get(session.freeSpins.math);
-  const { id, name } = inFeature || mathVersions.current();
-  return { id, name, rev: mathVersions.revision(id) };
-}
+// Buy bonus options with their texts, which follow the spins in force.
+const buyBonus = () => config.BUY_BONUS.map((option) => ({
+  ...option,
+  name: `${option.scatters} scatters`,
+  text: `Starts free spins with ${freeSpins.spinsFor(option.scatters)} spins.`,
+}));
 
-// `?math=id` gives the config as that math version plays it (default: the current one).
 app.get('/api/config', (req, res) => {
-  const version = mathVersions.get(req.query.math) || mathVersions.current();
   res.json({
     reels: config.REELS,
     rows: config.ROWS,
@@ -81,17 +76,20 @@ app.get('/api/config', (req, res) => {
     scatter: config.SCATTER,
     scatters: config.SCATTERS, // every symbol that acts as a scatter
     multiplierSymbol: config.MULTIPLIER,
-    freeSpins: mathVersions.freeSpinsConfig(version.id),
+    multiplierValues: Object.fromEntries(Object.entries(config.MULTIPLIER_VALUES).map(([level, values]) =>
+      [level, [values[0][0], values[values.length - 1][0]]])), // per level: smallest and largest
+    freeSpins: config.FREE_SPINS,
     maxWin: config.MAX_WIN,
-    buyBonus: mathVersions.buyBonus(version.id),
+    buyBonus: buyBonus(),
     // Raised whenever the client needs something new from the server, so that a page
     // talking to a server that was not restarted says so instead of misbehaving.
     apiVersion: API_VERSION,
     // Per mode, which reels carry a scatter (the client uses it for anticipation).
     scatterReels: Object.fromEntries(config.MODES.map((mode) =>
-      [mode, mathVersions.stripsFor(version.id, config.MODES.indexOf(mode)).map((strip) => strip.some((symbol) => config.SCATTERS.includes(symbol)))])),
+      [mode, config.REEL_SETS[mode].map((strip) => strip.some((symbol) => config.SCATTERS.includes(symbol)))])),
     cheats: CHEATS,
-    math: { id: version.id, name: version.name, rev: mathVersions.revision(version.id) },
+    // Goes up when the tuning screen changes the rules, so open games fetch them again.
+    revision: tuning.revision(),
   });
 });
 
@@ -106,7 +104,7 @@ app.post('/api/session', (req, res) => {
     player: session.player,
     balance: session.balance,
     freeSpins: publicFreeSpins(session.freeSpins),
-    math: publicMath(session),
+    revision: tuning.revision(),
   });
 });
 
@@ -126,11 +124,10 @@ function adminState() {
     rtp: s.stats.bet ? s.stats.won / s.stats.bet : null,
     toppedUp: s.stats.toppedUp,
     level: freeSpins.currentLevel(s.freeSpins), // 0 = base game
-    mathVersion: s.mathVersion,
     createdAt: s.createdAt,
     lastSeen: s.lastSeen,
   }));
-  return { now: Date.now(), startBalance: config.START_BALANCE, sessions: rows, math: { current: mathVersions.current().id, versions: mathVersions.list() } };
+  return { now: Date.now(), startBalance: config.START_BALANCE, sessions: rows };
 }
 
 app.get('/api/admin/state', (req, res) => res.json(adminState()));
@@ -147,19 +144,11 @@ app.post('/api/admin/topup', (req, res) => {
   res.json(adminState());
 });
 
-// Switches the math version used for every round started from now on.
-app.post('/api/admin/math', (req, res) => {
-  if (!mathVersions.select(req.body && req.body.id)) return res.status(400).json({ error: 'Unknown math version' });
-  res.json(adminState());
-});
-
 // Tuning screen: parameters on the left, simulated stats on the right.
-const tuning = require('./tuning');
 
 app.get('/api/tune/state', (req, res) => res.json({
   live: tuning.liveParams(),
   saved: tuning.listSaved(),
-  versions: mathVersions.list(),
   symbols: Object.fromEntries(Object.keys(config.PAYTABLE).map((s) => [s, (config.SYMBOLS[s] || {}).name || s])),
 }));
 
@@ -207,59 +196,47 @@ function publicFreeSpins(state) {
     level: freeSpins.currentLevel(state),
     remaining: state.counters[state.counters.length - 1],
     counters: state.counters,
-    multiplier: state.multiplier,
-    stickyWilds: state.stickyWilds,
-    lockedCash: state.lockedCash || [],
+    silver: state.silver, // { multiplier, wilds }: held while level 2 is open
+    gold: state.gold, // { multiplier, wilds }: held to the end of the feature
     totalWin: state.totalWin,
     bet: state.bet,
   };
 }
 
 // Cheats. `force` may hold:
-//   scatters: n  gem versions, in free spins: the gem for level n (1 gold, 2 diamond,
-//                3 emerald) on a reel that carries it at this level, nothing if none
-//                does. Otherwise (the scatter is silver in a gem version's base game):
-//                n scatters, on reels picked at random from those that carry one at
-//                this level and on a random row; n is capped at the number of such
-//                reels (5 in the base game and on level 1, 3 on level 2, 1 on level 3)
+//   scatters: n  base game: n scatters on random reels. Free spins: any number puts
+//                the R that opens the next level on reel 5 (nothing on level 3).
 //   win: true    three kings on the bottom row (a guaranteed line win)
 //   cash: n      n multiplier symbols on the top row, from the right
 //   wilds: n     n wilds on the top row, from the left
-// Returns a function that rewrites the grid in place.
-// `stickyWilds` are the locked wild positions; a scatter is kept off them where it
-// can be, since a sticky wild would cover it.
-function forcedGrid(force, strips, stickyWilds = [], gems = null, level = 0) {
+// Returns a function that rewrites the grid in place. `frozen` are the frozen wild
+// positions; the R is kept off them, since a frozen wild would cover it.
+function forcedGrid(force, level, frozen = []) {
   const pick = (n) => Math.floor(Math.random() * n);
+  const freeRow = (reel) => {
+    const rows = [...Array(config.ROWS).keys()];
+    const free = rows.filter((row) => !frozen.some(([r, w]) => r === reel && w === row));
+    const from = free.length ? free : rows;
+    return from[pick(from.length)];
+  };
   return (grid) => {
-    const scatter = gems ? gems.start.symbol : config.SCATTER;
-    if (Number.isInteger(force.scatters) && gems && level > 0) {
-      // A gem that opens the next level, whichever it is, answers to keys 2 and 3.
-      const symbol = Object.keys(gems.symbols).find((gem) => (gems.symbols[gem].next
-        ? force.scatters >= 2 : (gems.symbols[gem].level || 1) === force.scatters));
-      const reels = strips.map((strip, reel) => (strip.includes(symbol) ? reel : -1)).filter((r) => r >= 0);
-      if (symbol && reels.length) {
-        grid.forEach((column) => column.forEach((s, row) => { if (config.SCATTERS.includes(s)) column[row] = 'J'; }));
-        const reel = reels[pick(reels.length)];
-        const rows = [...Array(config.ROWS).keys()];
-        const free = rows.filter((row) => !stickyWilds.some(([r, w]) => r === reel && w === row));
-        const from = free.length ? free : rows;
-        grid[reel][from[pick(from.length)]] = symbol;
-      }
-    } else if (Number.isInteger(force.scatters)) {
-      grid.forEach((column) => column.forEach((s, row) => { if (config.SCATTERS.includes(s)) column[row] = 'J'; }));
-      const reels = strips.map((strip, reel) => (strip.includes(scatter) ? reel : -1)).filter((r) => r >= 0);
-      const count = Math.min(Math.max(force.scatters, 0), reels.length);
-      for (let i = 0; i < count; i++) {
-        const [reel] = reels.splice(pick(reels.length), 1);
-        const rows = [...Array(config.ROWS).keys()];
-        const free = rows.filter((row) => !stickyWilds.some(([r, w]) => r === reel && w === row));
-        const from = free.length ? free : rows;
-        grid[reel][from[pick(from.length)]] = scatter;
-      }
-    }
     if (force.win) for (let reel = 0; reel < 3; reel++) grid[reel][2] = 'K';
-    for (let i = 0; i < Math.min(force.cash || 0, config.REELS); i++) grid[config.REELS - 1 - i][0] = config.MULTIPLIER;
+    for (let i = 0; i < Math.min(force.cash || 0, config.REELS - 1); i++) grid[config.REELS - 2 - i][0] = config.MULTIPLIER;
     for (let i = 0; i < Math.min(force.wilds || 0, config.REELS); i++) grid[i][0] = config.WILD;
+    if (!Number.isInteger(force.scatters)) return;
+    grid.forEach((column) => column.forEach((s, row) => { if (config.SCATTERS.includes(s)) column[row] = 'J'; }));
+    if (level > 0) {
+      const opener = config.FREE_SPINS.opens[level];
+      const reel = config.REELS - 1;
+      if (opener) grid[reel][freeRow(reel)] = opener;
+      return;
+    }
+    const reels = [...Array(config.REELS).keys()];
+    const count = Math.min(Math.max(force.scatters, 0), reels.length);
+    for (let i = 0; i < count; i++) {
+      const [reel] = reels.splice(pick(reels.length), 1);
+      grid[reel][pick(config.ROWS)] = config.SCATTER;
+    }
   };
 }
 
@@ -270,16 +247,12 @@ app.post('/api/spin', (req, res) => {
 
   const level = freeSpins.currentLevel(session.freeSpins);
   const force = CHEATS && body.force && typeof body.force === 'object' ? body.force : null;
-  const sticky = session.freeSpins ? session.freeSpins.stickyWilds : [];
-  // A feature plays on its own version; a paid round on the one current right now.
-  const math = session.freeSpins ? session.freeSpins.math : mathVersions.current().id;
-  const base = mathVersions.baseGame(math);
-  // In the base game a forced scatter goes where the scatter-rich reels carry one.
-  const forceStrips = level ? mathVersions.stripsFor(math, level) : base.richStrips;
-  const tweak = force ? forcedGrid(force, forceStrips, sticky, mathVersions.gemsFor(math), level) : null;
+  const frozen = session.freeSpins ? [...session.freeSpins.silver.wilds, ...session.freeSpins.gold.wilds] : [];
+  const tweak = force ? forcedGrid(force, level, frozen) : null;
 
   // A free spin costs nothing and always plays at the bet that triggered the feature.
   if (session.freeSpins) {
+    const bet = session.freeSpins.bet;
     const spin = freeSpins.playFreeSpin(session.freeSpins, undefined, tweak);
     pay(session, spin.totalWin);
     session.stats.freeSpinsPlayed += 1;
@@ -293,84 +266,60 @@ app.post('/api/spin', (req, res) => {
       scatters: spin.scatters,
       multipliers: spin.multipliers,
       multiplier: spin.multiplier,
-      stickyWilds: spin.stickyWilds,
-      newStickyWilds: spin.newStickyWilds,
-      lockedCash: spin.lockedCash,
-      gem: spin.gem, // gem versions: { symbol, level, spins } or null
-      bet: session.freeSpins ? session.freeSpins.bet : body.bet,
+      newWilds: spin.newWilds,
+      locked: spin.locked, // 'silver' | 'gold' | null: the lock the new wilds went into
+      opened: spin.opened, // the R that opened the next level, or null
+      bet,
       balance: session.balance,
       wasFreeSpin: true,
       level: spin.level, // level this spin was played on
-      feature: spin.feature, // retrigger | levelUp | levelDown | end, or null
+      feature: spin.feature, // levelUp | levelDown | end, or null
       freeSpins: publicFreeSpins(session.freeSpins), // state after this spin, null once over
-      math: publicMath(session),
+      revision: tuning.revision(),
     });
   }
 
   const bet = body.bet;
   if (!config.BETS.includes(bet)) return res.status(400).json({ error: 'Invalid bet' });
 
-  // Buy bonus: the spin costs the option's price and lands a trigger (in some versions
-  // exactly the number of scatters bought).
-  if (body.buy !== undefined) {
-    const option = mathVersions.buyBonus(math).find((o) => o.id === body.buy);
-    if (!option) return res.status(400).json({ error: 'Unknown buy bonus option' });
-    const cost = option.price * bet;
-    if (session.balance < cost) return res.status(400).json({ error: 'Insufficient balance' });
-    startRound(session, cost);
+  // A paid spin: either a buy bonus (costs the option's price and lands exactly the
+  // scatters bought) or an ordinary spin, drawn from the base reels or, now and then,
+  // from the scatter-rich ones; that choice does not depend on earlier spins.
+  const option = body.buy === undefined ? null : config.BUY_BONUS.find((o) => o.id === body.buy);
+  if (body.buy !== undefined && !option) return res.status(400).json({ error: 'Unknown buy bonus option' });
+  const cost = option ? option.price * bet : bet;
+  if (session.balance < cost) return res.status(400).json({ error: 'Insufficient balance' });
+  startRound(session, cost);
+
+  let round;
+  if (option) {
     session.stats.bought += 1;
-    const round = freeSpins.triggerRound(bet, undefined, math, option.scatters);
-    pay(session, round.totalWin);
-    const outcome = freeSpins.afterBaseSpin(round.scatters.count, bet, round.totalWin, option.guarantee, undefined, math);
-    session.freeSpins = outcome.freeSpins;
-    return res.json({
-      grid: round.grid,
-      wins: round.wins,
-      baseWin: round.totalWin,
-      totalWin: round.totalWin,
-      scatters: round.scatters,
-      multipliers: [],
-      stickyWilds: [],
-      newStickyWilds: [],
-      bet,
-      balance: session.balance,
-      wasFreeSpin: false,
-      level: 0,
-      bought: option.id,
-      feature: outcome.feature,
-      freeSpins: publicFreeSpins(session.freeSpins),
-      math: publicMath(session),
-    });
+    round = freeSpins.triggerRound(bet, undefined, option.scatters);
+  } else {
+    const rich = Math.random() < config.RICH_REELS.chance;
+    round = engine.playRound(bet, undefined, rich ? config.REEL_SETS.baseRich : config.REEL_SETS.base, tweak);
   }
-
-  if (session.balance < bet) return res.status(400).json({ error: 'Insufficient balance' });
-  startRound(session, bet);
-
-  // The spin is drawn from the ordinary base reels or, now and then, from the
-  // scatter-rich ones; the choice does not depend on earlier spins.
-  const rich = Math.random() < base.richChance;
-  const round = engine.playRound(bet, undefined, rich ? base.richStrips : base.strips, tweak);
   pay(session, round.totalWin);
-  const outcome = freeSpins.afterBaseSpin(round.scatters.count, bet, round.totalWin, [], undefined, math);
+  const outcome = freeSpins.afterBaseSpin(round.scatters.count, bet, round.totalWin);
   session.freeSpins = outcome.freeSpins;
-  if (outcome.freeSpins) session.stats.freeSpinsWon += 1;
+  if (outcome.freeSpins && !option) session.stats.freeSpinsWon += 1;
 
-  res.json({
+  return res.json({
     grid: round.grid,
     wins: round.wins,
     baseWin: round.totalWin,
     totalWin: round.totalWin,
     scatters: round.scatters,
     multipliers: [],
-    stickyWilds: [],
-    newStickyWilds: [],
+    newWilds: [],
     bet,
     balance: session.balance,
     wasFreeSpin: false,
     level: 0,
+    ...(option ? { bought: option.id } : {}),
     feature: outcome.feature, // trigger, or null
     freeSpins: publicFreeSpins(session.freeSpins),
-    math: publicMath(session),
+    revision: tuning.revision(),
   });
 });
 

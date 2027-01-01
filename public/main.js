@@ -13,7 +13,7 @@ const REEL_SPEED = 26; // symbols per second while spinning
 const REEL_LAND_MS = 260; // settle animation when a reel stops
 const ANTICIPATION_MS = 1700; // extra spin time for the first reel that could land the deciding scatter
 const ANTICIPATION_NEXT_MS = 1000; // and for each reel after it
-const ANTICIPATION_FREEZE_MS = 700; // freeze versions: the last reel, when a gem on it would have something to freeze
+const ANTICIPATION_FREEZE_MS = 700; // free spins: the last reel, when an R on it would have something to lock
 const ANTICIPATION_SPEED = 1.5; // a held-back reel spins this much faster
 const AUTO_GAP_MS = 350; // pause between autoplay spins
 const AUTO_DIALOG_MS = 2500; // during autoplay a click-to-continue dialog closes by itself after this
@@ -21,15 +21,15 @@ const WIN_CYCLE_MS = 1400; // how long each winning line and its amount are show
 const WIN_MULT_HOLD_MS = 500; // line win with the multiplier under it, before the count-up
 const WIN_COUNT_MS = 1000; // count-up to the multiplied win, while the multiplier fades
 const WIN_MULT_AFTER_MS = 600; // the multiplied win stays this long
-const API_VERSION = 6; // what this page expects from the server (see server/index.js)
+const API_VERSION = 7; // what this page expects from the server (see server/index.js)
 const SCATTER_SHOW_MS = 1300; // scatters pulse this long before an announcement
 const OVERLAY_MS = 2200; // how long a timed announcement stays up
 const CONTINUE_GUARD_MS = 400; // a "click to continue" dialog ignores input for this long
 const SKIP_GUARD_MS = 200; // a timed dialog ignores input for this long, so one click skips one thing
 const FREE_SPIN_GAP_MS = 600; // pause between automatic free spins
-const GEM_SPIN_GAP_MS = 250; // gem versions: pause between automatic free spins
-const GEM_MESSAGE_MS = 1000; // gem versions: how long the game waits on a gem's message
-const MODE_SWITCH_MS = 500; // gem versions: the scene change to another level, during the spin
+const GEM_SPIN_GAP_MS = 250; // pause between automatic free spins
+const GEM_MESSAGE_MS = 1000; // how long the game waits on a level change message
+const MODE_SWITCH_MS = 500; // the scene change to another level, during the spin
 
 const el = {
   stage: document.getElementById('stage'),
@@ -55,8 +55,10 @@ const el = {
   overlayTitle: document.getElementById('overlay-title'),
   overlayText: document.getElementById('overlay-text'),
   overlayHint: document.getElementById('overlay-hint'),
-  multiplier: document.getElementById('multiplier'),
-  multiplierValue: document.getElementById('multiplier-value'),
+  silverBox: document.getElementById('silver-box'),
+  silverValue: document.getElementById('silver-value'),
+  goldBox: document.getElementById('gold-box'),
+  goldValue: document.getElementById('gold-value'),
   mute: document.getElementById('mute'),
   fullscreen: document.getElementById('fullscreen'),
   info: document.getElementById('info'),
@@ -75,17 +77,18 @@ const state = {
   balance: 0,
   betIndex: 0,
   busy: false, // a spin or a whole free spins feature is in progress
-  // While the feature is being played: { level, remaining, counters, multiplier,
-  // stickyWilds, totalWin, bet }. counters holds the spins left per level; the last
-  // entry is the current level.
+  // While the feature is being played: { level, remaining, counters, silver, gold,
+  // totalWin, bet }. counters holds the spins left per level; the last entry is the
+  // current level.
   freeSpins: null,
-  persistent: 0, // persistent multiplier as last reported by the server (0 = none)
-  sticky: [], // [reel, row] of wilds locked in place
-  lockedCash: [], // [reel, row, value] of multiplier symbols locked in place
+  // The two locks, as shown: { multiplier, wilds: [[reel, row]] }. Silver is held
+  // while level 2 is open, gold (level 3) to the end of the feature.
+  silver: { multiplier: 0, wilds: [] },
+  gold: { multiplier: 0, wilds: [] },
   reels: [], // one object per reel, see createReel
   cells: [], // cells[reel][row] -> element currently showing in that position
   winRun: null,
-  heldMode: null, // gem versions: the mode still on screen while a level change waits for the next spin
+  heldMode: null, // the mode still on screen while a level change waits for the next spin
   force: null, // testing aid, only sent when the server allows cheats
 };
 
@@ -129,7 +132,7 @@ async function api(path, body) {
 
 // J, Q, K and A have a different look on each free spins level (assets/symbols/fs1..3).
 const LOW_SYMBOLS = ['J', 'Q', 'K', 'A'];
-const GEM_SYMBOLS = ['SILVER', 'GOLD', 'DIAMOND', 'EMERALD']; // scatters of the gem math versions
+const GEM_SYMBOLS = ['SILVER', 'DIAMOND', 'EMERALD']; // the scatters
 const PER_LEVEL_SYMBOLS = [...LOW_SYMBOLS, ...GEM_SYMBOLS]; // drawn in a different look on each level
 const FREE_SPIN_LEVELS = [1, 2, 3];
 // Portraits in an octagonal frame. They are drawn larger than other symbols, see style.css.
@@ -141,15 +144,20 @@ function symbolSrc(symbol, level = 0) {
   return `assets/symbols/${folder}${symbol.toLowerCase()}.png`;
 }
 
-// The level whose scene is showing. In the gem versions a level change is held back
+// The level whose scene is showing. A level change is held back
 // until the next spin is under way (state.heldMode), so this can trail the server.
 function currentLevel() {
   if (state.heldMode) return state.heldMode === 'base' ? 0 : Number(state.heldMode.slice(2));
   return state.freeSpins ? state.freeSpins.level : 0;
 }
 
-// Gem math versions: a single scatter acts by itself and levels change without a dialog.
-const isGemGame = () => Boolean(state.config && state.config.freeSpins.gems);
+const emptyLock = () => ({ multiplier: 0, wilds: [] });
+const copyLock = (lock) => ({ multiplier: lock.multiplier, wilds: lock.wilds.slice() });
+// Takes the locks from the server's free spins state (none once the feature is over).
+function syncLocks(fs) {
+  state.silver = fs ? copyLock(fs.silver) : emptyLock();
+  state.gold = fs ? copyLock(fs.gold) : emptyLock();
+}
 
 const isScatter = (symbol) => (state.config.scatters || [state.config.scatter]).includes(symbol);
 
@@ -173,6 +181,7 @@ function preloadImages() {
   const urls = Object.keys(state.config.symbols).map((symbol) => symbolSrc(symbol)).concat(
     FREE_SPIN_LEVELS.flatMap((level) => PER_LEVEL_SYMBOLS.map((symbol) => symbolSrc(symbol, level))),
     ['base_game', 'base_game_buy', 'freespins_lvl1', 'freespins_lvl2', 'freespins_lvl3'].map((n) => `assets/${n}.jpg`),
+    ['assets/lock_silver.png', 'assets/lock_gold.png'],
   );
   // Fonts load only when first used; fetch the dialog ones now so the first dialog
   // does not appear in a fallback font.
@@ -220,9 +229,7 @@ function renderMode() {
   el.fsBanner.hidden = !fs;
   if (!fs) {
     // Feature over: what was built up goes with it.
-    state.persistent = 0;
-    state.sticky = [];
-    state.lockedCash = [];
+    syncLocks(null);
   }
   renderBonuses();
   if (!fs) return;
@@ -234,33 +241,30 @@ function renderMode() {
     .join('<span class="fs-sep">›</span>');
 }
 
-// Persistent multiplier badge and the locked wilds. A locked wild is marked on its
-// cell, and also gets a copy pinned over the reel that shows while the reel spins
-// underneath it.
+// The two multiplier boxes and the frozen wilds. A frozen wild is marked on its cell
+// with its lock (silver or gold), and also gets a copy pinned over the reel that shows
+// while the reel spins underneath it.
 function renderBonuses() {
-  el.multiplier.hidden = state.persistent <= 0;
-  el.multiplierValue.textContent = `x${state.persistent}`;
-  const locked = new Set(state.sticky.map(([reel, row]) => `${reel},${row}`));
+  for (const kind of ['silver', 'gold']) {
+    el[`${kind}Box`].hidden = state[kind].multiplier <= 0;
+    el[`${kind}Value`].textContent = `x${state[kind].multiplier}`;
+  }
+  const lockOf = new Map();
+  for (const kind of ['silver', 'gold']) for (const [reel, row] of state[kind].wilds) lockOf.set(`${reel},${row}`, kind);
   state.cells.forEach((column, reel) => {
     const reelEl = state.reels[reel].el;
     reelEl.querySelectorAll('.sticky-pin').forEach((pin) => pin.remove());
     column.forEach((cell, row) => {
-      const cash = state.lockedCash.find(([r, w]) => r === reel && w === row);
-      const isSticky = Boolean(cash) || locked.has(`${reel},${row}`);
-      const symbol = cash ? state.config.multiplierSymbol : 'WILD';
-      if (cash) setSymbol(cell, symbol, cash[2]);
-      else if (isSticky && cell.dataset.symbol !== 'WILD') setSymbol(cell, 'WILD');
-      cell.classList.toggle('sticky', isSticky);
-      if (isSticky) {
+      const kind = lockOf.get(`${reel},${row}`);
+      if (kind && cell.dataset.symbol !== 'WILD') setSymbol(cell, 'WILD');
+      cell.classList.toggle('sticky', Boolean(kind));
+      if (kind) cell.dataset.lock = kind; else delete cell.dataset.lock;
+      if (kind) {
         const pin = document.createElement('div');
         pin.className = 'sticky-pin';
+        pin.dataset.lock = kind;
         pin.style.top = `${(row * 100) / state.config.rows}%`;
-        pin.appendChild(document.createElement('img')).src = symbolSrc(symbol);
-        if (cash) {
-          const value = pin.appendChild(document.createElement('span'));
-          value.className = cell.lastChild.className;
-          value.textContent = `x${cash[2]}`;
-        }
+        pin.appendChild(document.createElement('img')).src = symbolSrc('WILD');
         reelEl.appendChild(pin);
       }
     });
@@ -536,8 +540,8 @@ function showWins(wins, multiplier = 1) {
   return orSkip(firstPass);
 }
 
-// `wait` false only marks the scatters and returns at once (gem versions, where the
-// message carries the pause).
+// `wait` false only marks the scatters and returns at once (the message carries the
+// pause).
 async function showScatters(scatters, wait = true) {
   clearHighlights();
   el.reels.classList.add('showing-win'); // dims everything that is not a scatter
@@ -602,8 +606,7 @@ async function announce(title, text, options = {}) {
 }
 
 // Plays a one-off CSS animation on a cell.
-// A short message in the middle of the reels that does not stop the game (gem
-// versions). Resolves after GEM_MESSAGE_MS or on a click; the message fades by itself.
+// A short message in the middle of the reels that does not stop the game. Resolves after GEM_MESSAGE_MS or on a click; the message fades by itself.
 function flashMessage(text) {
   el.flash.textContent = text;
   el.flash.hidden = false;
@@ -613,18 +616,15 @@ function flashMessage(text) {
   return orSkip(sleep(GEM_MESSAGE_MS));
 }
 
-function gemText(gem) {
-  const parts = [];
-  if (gem.spins) parts.push(`+${gem.spins} level ${gem.level} ${gem.spins === 1 ? 'spin' : 'spins'}`);
-  // Freeze versions: what the gem froze from the board.
-  if (gem.freeze === 'both' && gem.frozenMultiplier) parts.push(`x${gem.frozenMultiplier} frozen`);
-  if (gem.freeze === 'both' && gem.frozenWilds) parts.push(`${gem.frozenWilds} ${gem.frozenWilds === 1 ? 'wild' : 'wilds'} frozen`);
-  if (gem.freeze === 'multipliers') parts.push(gem.frozen ? `x${gem.frozen} frozen` : 'No multiplier to freeze');
-  if (gem.freeze === 'wilds') parts.push(gem.frozen ? `${gem.frozen} ${gem.frozen === 1 ? 'wild' : 'wilds'} frozen` : 'No wild to freeze');
+// What the R that opened a level did: "Level 2 · +3 spins · 2 wilds locked · x5 collected".
+function openedText(opened) {
+  const parts = [`Level ${opened.level}`, `+${opened.spins} ${opened.spins === 1 ? 'spin' : 'spins'}`];
+  if (opened.wilds) parts.push(`${opened.wilds} ${opened.wilds === 1 ? 'wild' : 'wilds'} locked`);
+  if (opened.multiplier) parts.push(`x${opened.multiplier} collected`);
   return parts.join(' · ');
 }
 
-// Gem versions: the scene of a new level is held back and comes in over
+// The scene of a new level is held back and comes in over
 // MODE_SWITCH_MS once the next spin has started. Returns a promise for the switch, or
 // null if nothing was held.
 function releaseHeldMode() {
@@ -655,31 +655,26 @@ async function ensureSession() {
   state.balance = session.balance;
   sessionStorage.setItem(SESSION_KEY, session.sessionId);
   showPlayer(session);
-  useMath(session.math);
+  useRevision(session.revision);
   return session;
 }
 
 function showPlayer(session) {
   if (session.player) state.player = session.player;
-  if (el.player && session.math) el.player.textContent = `Player ${state.player} · ${session.math.name}`;
+  if (el.player && state.player) el.player.textContent = `Player ${state.player}`;
 }
 
-// The server says which math version this player is on. When it is not the one the
-// config was loaded for (the admin switched it), the config is loaded again: the
-// level rules and the reels that carry scatters can differ between versions.
-async function useMath(math) {
-  // Same version and same revision of its rules: nothing to fetch.
-  const same = math && state.config && math.id === state.config.math.id && (math.rev || 0) === (state.config.math.rev || 0);
-  if (!math || !state.config || same || state.loadingMath === math.id) return;
-  state.loadingMath = math.id;
+// The server says which revision of the rules is live. When it is not the one the
+// config was loaded for (the tuning screen pushed a change), the config is loaded again.
+async function useRevision(revision) {
+  if (!revision || !state.config || revision === state.config.revision || state.loadingConfig) return;
+  state.loadingConfig = true;
   try {
-    const cfg = await api(`/api/config?math=${encodeURIComponent(math.id)}`);
-    if (state.loadingMath === math.id) state.config = cfg;
-    if (el.player && state.player) el.player.textContent = `Player ${state.player} · ${cfg.math.name}`;
+    state.config = await api('/api/config');
   } catch (err) {
     // Keep the old config; the next answer from the server tries again.
   } finally {
-    if (state.loadingMath === math.id) state.loadingMath = null;
+    state.loadingConfig = false;
   }
 }
 
@@ -689,7 +684,7 @@ async function pollBalance() {
   const session = await api('/api/session', { sessionId: state.sessionId, peek: true }).catch(() => null);
   if (!session || state.busy || state.auto || session.sessionId !== state.sessionId) return;
   showPlayer(session);
-  useMath(session.math);
+  useRevision(session.revision);
   if (session.balance !== state.balance) {
     state.balance = session.balance;
     renderHud();
@@ -717,12 +712,11 @@ async function requestSpin(buy) {
   }
 }
 
-// Scatters needed in view to start free spins (base game) or the next level, or 0 if
-// the current level has nothing above it.
+// Scatters needed in view to start free spins from the base game. In free spins a
+// single R on the last reel opens the next level, so there is nothing to count.
 function scattersToAdvance() {
-  if (isGemGame() && currentLevel() > 0) return 0; // one gem on the last reel: nothing to wait for
-  const awards = state.config.freeSpins.awards[currentLevel() + 1];
-  return awards ? Math.min(...Object.keys(awards).map(Number)) : 0;
+  if (currentLevel() > 0) return 0;
+  return Math.min(...Object.keys(state.config.freeSpins.awards).map(Number));
 }
 
 function canShowScatter(reelIndex) {
@@ -750,27 +744,14 @@ function endAnticipation(landedScatters) {
   Sound.setAnticipation(false);
 }
 
-// Freeze versions, free spins: the cells on the first four reels that a gem landing on
-// the last reel could freeze - multipliers, or wilds that are not sticky yet,
-// whichever the gems of this level freeze.
+// Free spins, levels 1 and 2: the cells on the first four reels that an R landing on
+// the last reel would lock - multipliers, and wilds that are not frozen yet.
 function freezeTargets(result) {
-  const gems = state.config.freeSpins.gems;
-  if (!gems || !gems.freeze || !result.wasFreeSpin) return [];
-  if (gems.anticipate) return freezeCells(result, new Set(gems.anticipate[result.level] || []));
-  const kinds = new Set(Object.values(gems.symbols)
-    .filter((gem) => (gem.next ? gems.freeze[result.level + 1]
-      : gem.level && gem.level <= result.level + 1 && (gem.level > 2 ? result.level >= 2 : true)))
-    .flatMap((gem) => { const what = gems.freeze[gem.next ? result.level + 1 : gem.level]; return gems.gemKinds || (what === 'both' ? ['multipliers', 'wilds'] : [what]); }));
-  return freezeCells(result, kinds);
-}
-
-// The cells on the first four reels showing one of these kinds.
-function freezeCells(result, kinds) {
-  const sticky = new Set(state.sticky.map(([reel, row]) => `${reel},${row}`));
+  if (!result.wasFreeSpin || !state.config.freeSpins.opens[result.level]) return [];
+  const frozen = new Set([...state.silver.wilds, ...state.gold.wilds].map(([reel, row]) => `${reel},${row}`));
   const cells = [];
   result.grid.slice(0, -1).forEach((column, reel) => column.forEach((symbol, row) => {
-    const hit = (kinds.has('multipliers') && symbol === state.config.multiplierSymbol)
-      || (kinds.has('wilds') && symbol === 'WILD' && !sticky.has(`${reel},${row}`));
+    const hit = symbol === state.config.multiplierSymbol || (symbol === 'WILD' && !frozen.has(`${reel},${row}`));
     if (hit) cells.push(state.cells[reel][row]);
   }));
   return cells;
@@ -804,7 +785,7 @@ async function playSpin(buy = null) {
     // A held level change comes in now, while the reels turn, and is over before they stop.
     const switching = sleep(REEL_START_GAP_MS).then(releaseHeldMode);
     const [result] = await Promise.all([requestSpin(buy && buy.id), spinPause(turbo ? 0 : MIN_SPIN_MS), switching]);
-    if (result.math) { showPlayer(result); useMath(result.math); }
+    useRevision(result.revision);
     // After a fast stop: a reel can only be given its result once it has started.
     await sleep(state.reels.length * REEL_START_GAP_MS - (performance.now() - started));
     // Anticipation: once enough scatters have landed that one more starts free spins
@@ -818,7 +799,7 @@ async function playSpin(buy = null) {
       if (need && landedScatters.length === need - 1 && canShowScatter(reel.index)) {
         await anticipate(reel, landedScatters);
       } else if (reel.index === state.reels.length - 1 && targets.length) {
-        // Freeze versions: something to freeze is in view, so the gem reel is held briefly.
+        // Something to lock is in view, so the reel that can bring the R is held briefly.
         await anticipate(reel, targets, ANTICIPATION_FREEZE_MS);
       }
       const values = {};
@@ -860,7 +841,7 @@ async function playSpin(buy = null) {
 // Plays free spins automatically until the server says the feature is over.
 async function runFreeSpins() {
   while (state.freeSpins) {
-    await sleep(isGemGame() ? GEM_SPIN_GAP_MS : FREE_SPIN_GAP_MS);
+    await sleep(GEM_SPIN_GAP_MS);
     const result = await playSpin();
     if (!result) return;
     if (!result.wasFreeSpin) {
@@ -875,11 +856,12 @@ async function runFreeSpins() {
     const feature = result.feature;
     const total = result.freeSpins ? result.freeSpins.totalWin : feature.totalWin;
 
-    // Wilds that just locked in place (level 3).
-    state.sticky = result.stickyWilds;
-    state.lockedCash = result.lockedCash || [];
-    renderBonuses();
-    for (const [reel, row] of result.newStickyWilds) popCell(state.cells[reel][row], 'sticky-new');
+    // Wilds that were just frozen get their lock at once.
+    if (result.locked) {
+      state[result.locked].wilds.push(...result.newWilds);
+      renderBonuses();
+      for (const [reel, row] of result.newWilds) popCell(state.cells[reel][row], 'sticky-new');
+    }
 
     if (result.totalWin > 0 && result.multiplier.applied > 1) {
       // Each line shows its own win counting up to the multiplied amount; the total
@@ -888,65 +870,35 @@ async function runFreeSpins() {
       for (const m of result.multipliers) state.cells[m.reel][m.row].classList.add('mult-hit');
       await showWins(result.wins, result.multiplier.applied);
       el.win.textContent = money(total);
-      state.persistent = result.multiplier.persistent;
-      renderBonuses();
     } else {
       el.win.textContent = money(total);
       await showWins(result.wins);
     }
 
-    if (isGemGame() && !(feature && feature.type === 'end')) {
-      // Gem versions: no dialog. The gem shows what it gave, the counters update, and
-      // a change of level waits for the next spin to bring the new scene in.
-      if (result.gem) {
-        showScatters(result.scatters, false);
-        flashMessage(gemText(result.gem));
-      }
-      if (result.freeSpins.level !== result.level) state.heldMode = `fs${result.level}`;
-      state.freeSpins = result.freeSpins;
-      if (state.config.freeSpins.gems.freeze) {
-        // Freeze versions: what was frozen shows now; a level that ended takes its
-        // freezes with it.
-        state.persistent = result.freeSpins.multiplier;
-        state.sticky = result.freeSpins.stickyWilds;
-        state.lockedCash = result.freeSpins.lockedCash || [];
-        renderBonuses();
-      }
-      renderMode();
-      if (result.gem) {
-        bumpBanner();
-        await orSkip(sleep(GEM_MESSAGE_MS));
-        clearHighlights();
-      }
-    } else if (feature && feature.type === 'retrigger') {
-      await showScatters(result.scatters);
-      state.freeSpins = result.freeSpins;
-      renderMode();
-      bumpBanner();
-      // Spins for the current level in the heading, for the levels below in the message.
-      const below = (feature.added || []).slice(0, -1)
-        .map((spins, i) => `Level ${i + 1} +${spins}`).reverse().join('  ·  ');
-      await announce(`+${feature.awarded} free ${feature.awarded === 1 ? 'spin' : 'spins'}`, below, { ms: below ? 2000 : 1300 });
-    } else if (feature && feature.type === 'levelUp') {
-      await showScatters(result.scatters);
-      state.freeSpins = result.freeSpins;
-      renderMode();
-      await announce(`Level ${feature.level}`, `+${feature.awarded} free spins`, { wait: true });
-    } else if (feature && feature.type === 'levelDown') {
-      // The level ran out: back to the one below, which still has spins left.
-      await sleep(FREE_SPIN_GAP_MS);
-      state.freeSpins = result.freeSpins;
-      renderMode();
-      await announce(`Back to level ${feature.level}`, `${feature.remaining} free spins left`);
-    } else if (feature && feature.type === 'end') {
+    if (feature && feature.type === 'end') {
       await sleep(FREE_SPIN_GAP_MS * 2);
       clearHighlights();
       state.freeSpins = null;
       renderMode(); // back to the base game first, so the summary uses its dialog and music
       await announce(feature.capped ? 'Max win' : 'Free spins complete', 'Total win', { ms: feature.capped ? 4500 : 3000, amount: money(feature.totalWin) });
-    } else {
-      state.freeSpins = result.freeSpins;
-      renderMode();
+      continue;
+    }
+    // No dialog between levels. The R shows what it did, the counters and the locks
+    // update, and a change of level waits for the next spin to bring the new scene in.
+    if (result.opened) {
+      showScatters(result.scatters, false);
+      flashMessage(openedText(result.opened));
+    }
+    if (result.freeSpins.level !== result.level) state.heldMode = `fs${result.level}`;
+    state.freeSpins = result.freeSpins;
+    syncLocks(result.freeSpins); // a level that ended takes its locks with it
+    renderMode();
+    if (result.opened) {
+      bumpBanner();
+      await orSkip(sleep(GEM_MESSAGE_MS));
+      clearHighlights();
+    } else if (feature && feature.type === 'levelDown') {
+      flashMessage(`Back to level ${feature.level}`);
     }
   }
 }
@@ -972,24 +924,14 @@ async function spin(showAll = false, buy = null) {
 
     if (result.feature && result.feature.type === 'trigger') {
       await shown;
-      // Gem versions take free spins in their stride; some still show the dialog for it.
-      const gems = isGemGame() && !state.config.freeSpins.gems.triggerDialog;
-      await showScatters(result.scatters, !gems);
-      if (gems) {
-        // No dialog: the message shows, and level 1 comes in when the first free spin starts.
-        state.heldMode = 'base';
-        flashMessage(`+${result.feature.awarded} free spins`);
-        await orSkip(sleep(GEM_MESSAGE_MS));
-      }
+      await showScatters(result.scatters);
       clearHighlights();
       state.freeSpins = result.freeSpins;
-      state.persistent = 0;
-      state.sticky = [];
-      state.lockedCash = [];
+      syncLocks(result.freeSpins);
       el.win.textContent = money(0);
       renderMode(); // switch to level 1 first, so the announcement uses its dialog and music
       renderHud();
-      if (!gems) await announce('Free spins', `${result.feature.awarded} spins`, { wait: true });
+      await announce('Free spins', `${result.feature.awarded} spins`, { wait: true });
       await runFreeSpins();
     }
     return true;
@@ -1054,65 +996,23 @@ function openInfoPanel() {
     item.append(icon(symbol), words);
     specials.append(item);
   };
-  special('WILD', 'Wild', 'Stands in for every symbol except Bonus and the multiplier, and pays on its own line.');
-  const gemRules = cfg.freeSpins.gems;
-  if (gemRules && gemRules.describe) {
-    special(gemRules.start.symbol, 'Silver', `Base game. Counts anywhere on the reels; ${range(cfg.freeSpins.awards[1])} spins start free spins on level 1. Pays nothing itself.`);
-    for (const [symbol, text] of Object.entries(gemRules.describe.symbols)) special(symbol, cfg.symbols[symbol].name, text);
-  } else if (gemRules) {
-    special(gemRules.start.symbol, 'Silver', `Base game. Counts anywhere on the reels; ${range(cfg.freeSpins.awards[1])} spins start free spins on level 1. Pays nothing itself.`);
-    const frozen = { multipliers: 'adds the multipliers in view to a multiplier that stays', wilds: 'makes the wilds in view sticky', both: 'adds the multipliers in view to a multiplier that stays and makes the wilds in view sticky' };
-    const spinsOf = (gem, lv) => (typeof gem.spins === 'object' ? gem.spins[lv] : gem.spins);
-    for (const [symbol, gem] of Object.entries(gemRules.freeze ? gemRules.symbols : {})) {
-      special(symbol, cfg.symbols[symbol].name, gem.next
-        ? `Free spins, reel 5 only, on levels 1 and 2. Starts level 2 with ${spinsOf(gem, 2)} spins or level 3 with ${spinsOf(gem, 3)} and freezes from the board: for level 2 it ${frozen[gemRules.gemKinds ? gemRules.gemKinds[0] : gemRules.freeze[2]]}, for level 3 it ${frozen[gemRules.gemKinds ? gemRules.gemKinds[0] : gemRules.freeze[3]]}.${gemRules.always ? '' : ' With nothing to freeze it does nothing.'}${gemRules.multipliersNeedWin ? ' A multiplier is collected only from a winning spin.' : ''}`
-        : !gem.level
-        ? `Free spins, reel 5 only. Adds ${gem.spins} spins to the level being played.`
-        : `Free spins, reel 5 only${gem.level === 3 ? ', on levels 2 and 3' : ''}. On level ${gem.level - 1} it starts level ${gem.level} with ${gem.spins} spins. Wherever it lands it ${frozen[gemRules.freeze[gem.level]]} until level ${gem.level} ends.`);
-    }
-    for (const [symbol, gem] of Object.entries(gemRules.freeze ? {} : gemRules.symbols)) {
-      special(symbol, cfg.symbols[symbol].name, `Free spins, reel 5 only${gem.level === 3 ? ', on levels 2 and 3' : ''}. Adds ${gem.spins} ${gem.spins === 1 ? 'spin' : 'spins'} to level ${gem.level}${gem.level > 1 ? ' and moves the game up to it from the level below' : ''}.`);
-    }
-  } else {
-    special(cfg.scatter, 'Bonus', 'Counts anywhere on the reels and starts free spins or the next level. Pays nothing itself.');
-  }
-  special(cfg.multiplierSymbol, 'Multiplier', 'Free spins only. Shows x2 to x100. On a winning spin all multipliers in view are added together and multiply the win.');
+  special('WILD', 'Wild', 'Stands in for every symbol except the R symbols and the multiplier, and pays on its own line.');
+  const fs = cfg.freeSpins;
+  const spinsText = (n) => `${n} ${n === 1 ? 'spin' : 'spins'}`;
+  const values = (lv) => `x${cfg.multiplierValues[lv][0]} to x${cfg.multiplierValues[lv][1]}`;
+  special(cfg.scatter, 'Silver R', `Base game. Counts anywhere on the reels; ${Object.entries(fs.awards).map(([count, spins]) => `${count} give ${spins}`).join(', ')} free spins. Pays nothing itself.`);
+  special(fs.opens[1], 'Diamond R', `Free spins level 1, reel 5 only. With at least one multiplier or newly landed wild on the board it opens level 2 with ${spinsText(fs.levelSpins[2])}.`);
+  special(fs.opens[2], 'Emerald R', `Free spins level 2, reel 5 only. With at least one multiplier or newly landed wild on the board it opens level 3 with ${spinsText(fs.levelSpins[3])}.`);
+  special(cfg.multiplierSymbol, 'Multiplier', `Free spins only: ${values(1)} on level 1, ${values(2)} on level 2, ${values(3)} on level 3. On a winning spin all multipliers in view and the collected ones are added together and multiply the win.`);
   body.push(specials);
 
   body.push(html('h3', '', 'Free spins'));
-  const fs = cfg.freeSpins;
-  // What a level adds, from its rules (they differ between math versions).
-  const mechanic = (lv) => {
-    const rule = fs.rules[lv] || {};
-    if (rule.persistMultipliers) return 'Multipliers on a winning spin are also added to a multiplier that stays for the rest of the feature.';
-    if (rule.stickyWilds) return 'Every wild that lands stays in place for the rest of the feature.';
-    return 'Multipliers multiply the win of the spin they land on.';
-  };
   body.push(list([
-    ...(gemRules && gemRules.describe ? gemRules.describe.notes : gemRules ? [
-      'In free spins one gem on reel 5 is enough: it acts the moment it lands, and levels change without a dialog while the next spin is under way.',
-      ...(gemRules.staged ? [
-        'Level 1: wilds and multipliers count for the spin they land on.',
-        'Level 2: every wild that lands stays and the multipliers of a winning spin are collected, for as long as level 2 lasts.',
-        'Level 3: one spin, with level 2\'s wilds and multiplier. Wilds and multiplier symbols that land on it are locked in place for the rest of the feature, on every level; a locked multiplier counts on every winning spin.',
-      ] : []),
-      ...(gemRules.collect ? ['The emerald freezes only the wilds, into the level above. On levels 2 and 3 the multipliers of every winning spin join a multiplier that stays to the end of the feature, also back on the lower levels.'] : []),
-      ...(gemRules.auto ? ['While a level is open its feature freezes by itself on every spin; on level 3 both do.'] : []),
-      ...(gemRules.freeze ? [
-        'Multipliers multiply the win of the spin they land on, together with the frozen multiplier.',
-        'What a level froze is reset when that level ends; coming back from level 3, the level 2 freezes stay.',
-      ] : [
-        'Level 1: multipliers multiply the win of the spin they land on.',
-        `Level 2: ${mechanic(2)}`,
-        `Level 3: ${mechanic(3)}`,
-      ]),
-    ] : [
-      `Base game: Bonus symbols start level 1 (${range(fs.awards[1])} spins).`,
-      `Level 1: Bonus on every reel. ${fs.retrigger[1].scatters} add ${fs.retrigger[1].spins[0]} spin; ${range(fs.awards[2])} spins start level 2. Multipliers multiply the win of the spin they land on.`,
-      `Level 2: Bonus on reels 1, 3 and 5. ${fs.retrigger[2].scatters} add ${fs.retrigger[2].spins[1]} spin here and ${fs.retrigger[2].spins[0]} on level 1; 3 start level 3 with ${fs.awards[3][3]} spins. ${mechanic(2)}`,
-      `Level 3: Bonus on reel 3 only; one adds ${fs.retrigger[3].spins[2]} spin here, ${fs.retrigger[3].spins[1]} on level 2 and ${fs.retrigger[3].spins[0]} on level 1. ${mechanic(3)}`,
-    ]),
-    'Each level has its own spin counter. When a level runs out, play returns to the level below with the spins it had left, keeping the multiplier and sticky wilds.',
+    'Level 1: wilds and multipliers count for the spin they land on.',
+    'Level 2: every wild that lands is frozen in place (silver lock) and the multipliers of every winning spin are collected into the silver multiplier. Both last as long as level 2 is open.',
+    'Level 3: plays with everything level 2 holds. Wilds that land are frozen with a gold lock and the multipliers of its winning spins go into the gold multiplier; both stay to the end of the feature, back on levels 2 and 1 as well.',
+    'When an R opens the next level, the wilds on the board are frozen and the multipliers on the board are collected for level 2, win or no win.',
+    'Each level has its own spin counter. When a level runs out, play returns to the level below with the spins it had left. Levels change without a dialog, while the next spin is under way.',
     `The most a round can pay is ${cfg.maxWin.toLocaleString('en')} times the bet; free spins end when it is reached.`,
   ]));
 
@@ -1146,7 +1046,7 @@ function openBuyPanel() {
   el.buyCards.replaceChildren(...state.config.buyBonus.map((option) => {
     const card = document.createElement('button');
     card.className = 'buy-card';
-    card.dataset.level = Math.max(1, ...option.guarantee); // picks the card's background
+    card.dataset.level = option.id; // picks the card's background
     card.disabled = state.balance < option.price * currentBet();
     const part = (className, text) => {
       const div = document.createElement('div');
@@ -1158,7 +1058,7 @@ function openBuyPanel() {
     const times = document.createElement('small');
     times.textContent = `${option.price} x bet`;
     price.append(times);
-    card.append(part('buy-card-level', String(option.scatters || option.id)), part('buy-card-name', option.name), part('buy-card-text', option.text), price);
+    card.append(part('buy-card-level', String(option.scatters)), part('buy-card-name', option.name), part('buy-card-text', option.text), price);
     card.addEventListener('click', () => {
       el.buyPanel.hidden = true;
       spin(false, option);
@@ -1187,11 +1087,7 @@ async function recover(err) {
   if (session) {
     state.balance = session.balance;
     state.freeSpins = session.freeSpins;
-    if (state.freeSpins) {
-      state.persistent = state.freeSpins.multiplier;
-      state.sticky = state.freeSpins.stickyWilds;
-      state.lockedCash = state.freeSpins.lockedCash || [];
-    }
+    syncLocks(state.freeSpins);
   }
   renderMode();
   renderBonuses();
@@ -1267,9 +1163,7 @@ async function init() {
     state.freeSpins = session.freeSpins;
     if (state.freeSpins) {
       state.betIndex = Math.max(0, state.config.bets.indexOf(state.freeSpins.bet));
-      state.persistent = state.freeSpins.multiplier;
-      state.sticky = state.freeSpins.stickyWilds;
-      state.lockedCash = state.freeSpins.lockedCash || [];
+      syncLocks(state.freeSpins);
     }
     buildReels();
     el.win.textContent = money(0);
@@ -1325,7 +1219,8 @@ async function init() {
     }
     // Testing aid (server started with --cheats=1). Keys set up the next spin,
     // including the next automatic free spin, and can be combined:
-    //   1-5  that many scatters        K  a guaranteed line win
+    //   1-5  that many scatters (in free spins: the R that opens the next level)
+    //   K    a guaranteed line win
     //   M    a win plus one multiplier symbol (press again for more)
     //   W    two wilds on the top row
     if (state.config.cheats) {

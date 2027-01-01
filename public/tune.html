@@ -21,7 +21,7 @@
     <section class="panel params">
       <div class="tabs">
         <button class="tab current" type="button" data-tab="paytable">Paytable</button>
-        <button class="tab" type="button" data-tab="mechanics">FS mechanics</button>
+        <button class="tab" type="button" data-tab="mechanics">Free spins</button>
       </div>
 
       <div class="tab-body" id="tab-paytable">
@@ -33,54 +33,13 @@
       </div>
 
       <div class="tab-body" id="tab-mechanics" hidden>
-        <p class="hint">Reel 5 carries the retrigger symbols in free spins: always a diamond R on level 1 (opens level 2) and an emerald R on level 2 (opens level 3). A multiplier is only ever taken from a winning spin.</p>
-
-        <h3>Spins awarded</h3>
+        <p class="hint">Free spins awarded. Level 1 starts from 3, 4 or 5 scatters in the base game; levels 2 and 3 start when their R lands on reel 5 of the level below.</p>
         <div class="fields">
-          <label>3 scatters <input type="number" min="1" max="50" data-key="spins.base.3"></label>
-          <label>4 scatters <input type="number" min="1" max="50" data-key="spins.base.4"></label>
-          <label>5 scatters <input type="number" min="1" max="50" data-key="spins.base.5"></label>
-          <label>Gold R adds <input type="number" min="1" max="50" data-key="spins.gold"></label>
-          <label>Diamond R: level 2 starts with <input type="number" min="1" max="50" data-key="spins.diamond"></label>
-          <label>Diamond R on level 2 adds <input type="number" min="1" max="50" data-key="spins.diamondLevel2"></label>
-          <label>Emerald R: level 3 starts with <input type="number" min="1" max="50" data-key="spins.emerald"></label>
-        </div>
-
-        <h3>Gold R</h3>
-        <div class="choices">
-          <label><input type="checkbox" data-key="goldL1"> Gold R on level 1</label>
-          <label><input type="checkbox" data-key="goldL2"> Gold R on level 2</label>
-          <label><input type="checkbox" data-key="goldL3"> Gold R on level 3</label>
-        </div>
-
-        <h3>Diamond R</h3>
-        <div class="choices">
-          <label>Carries into level 2
-            <select data-key="diamondCarries"><option value="wilds">Wilds</option><option value="multipliers">Multipliers</option><option value="both">Both</option><option value="none">Nothing</option></select>
-          </label>
-          <label><input type="checkbox" data-key="diamondNeedsFeature"> Needs at least one carried feature to trigger</label>
-          <label>On level 2
-            <select data-key="diamondL2"><option value="no">Not on level 2</option><option value="refreeze">Refreezes</option><option value="spins">Adds spins</option><option value="both">Refreezes and adds spins</option></select>
-          </label>
-        </div>
-
-        <h3>Emerald R</h3>
-        <div class="choices">
-          <label>Carries into level 3
-            <select data-key="emeraldCarries"><option value="wilds">Wilds</option><option value="multipliers">Multipliers</option><option value="both">Both</option><option value="none">Nothing</option></select>
-          </label>
-        </div>
-
-        <h3>Levels</h3>
-        <div class="choices">
-          <label><input type="checkbox" data-key="l2StickyWilds"> Level 2: every spin, wilds freeze</label>
-          <label><input type="checkbox" data-key="l2Persist"> Level 2: multiplier persists</label>
-          <label><input type="checkbox" data-key="l3StickyWilds"> Level 3: every spin, wilds freeze</label>
-          <label><input type="checkbox" data-key="l3Persist"> Level 3: multiplier persists</label>
-          <label><input type="checkbox" data-key="keepL2"> Level 2's accumulated features are kept back on level 1</label>
-          <label>Level 3's accumulated features
-            <select data-key="keepL3"><option value="no">Gone when level 3 ends</option><option value="lvl2">Kept back on level 2</option><option value="both">Kept on level 2 and level 1</option></select>
-          </label>
+          <label>3 scatters <input type="number" min="1" max="50" data-key="base.3"></label>
+          <label>4 scatters <input type="number" min="1" max="50" data-key="base.4"></label>
+          <label>5 scatters <input type="number" min="1" max="50" data-key="base.5"></label>
+          <label>Level 2 starts with <input type="number" min="1" max="50" data-key="level2"></label>
+          <label>Level 3 starts with <input type="number" min="1" max="50" data-key="level3"></label>
         </div>
       </div>
 
@@ -89,7 +48,7 @@
         <button id="revert" type="button">Reset to live</button>
         <button id="push" type="button">Push to server</button>
       </div>
-      <p class="hint" id="push-note">Apply runs the simulation only. Push to server makes the game use this paytable and these mechanics (the Custom math version) for every round from now on, until the server restarts.</p>
+      <p class="hint" id="push-note">Apply runs the simulation only. Push to server makes the game use this paytable and these spins for every round from now on, until the server restarts.</p>
       <div class="saves">
         <input id="save-name" type="text" placeholder="Name" maxlength="60">
         <button id="save" type="button">Save</button>
