@@ -23,6 +23,9 @@ process.once('message', (params) => {
     rtp: { total: baseRtp + fsRtp, base: baseRtp, freeSpins: fsRtp },
     freeSpinsEvery: base.triggers ? base.spins / base.triggers : null, // paid spins per trigger
     baseHitRate: base.hits / base.spins,
+    // Winning base game spins by the size of the whole win (all lines), in bets:
+    // [{ from, to, spins }], from exclusive, to inclusive (null = no upper end).
+    baseWins: base.winBuckets.map((count, i) => ({ from: i ? math.WIN_EDGES[i - 1] : 0, to: i < math.WIN_EDGES.length ? math.WIN_EDGES[i] : null, spins: count })),
     // Base game line wins per symbol and length: { symbol: { 3|4|5: { hitRate, rtp } } },
     // hitRate in line wins per spin, rtp as a share of the bet.
     baseSymbols: Object.fromEntries(Object.keys(config.PAYTABLE).map((symbol) => [symbol, Object.fromEntries([3, 4, 5].map((count) => {

@@ -80,7 +80,7 @@ label.changed-box { color: var(--accent); }
 .stat-tabs { margin-top: 22px; }
 button.stat-tab { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--dim); font: 600 14px 'Montserrat', system-ui, sans-serif; padding: 6px 10px; }
 button.stat-tab.current { color: var(--text); border-bottom-color: var(--accent); }
-.matrix { max-width: 520px; }
+.matrix { max-width: 620px; }
 .matrix td { padding: 5px 6px; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
 .stats.running .matrix td.num, .stats.running .chart { opacity: 0.35; }
 .chart-head { display: flex; align-items: center; justify-content: space-between; margin-top: 22px; font-size: 12px; color: var(--dim); }
@@ -94,6 +94,8 @@ button.stat-tab.current { color: var(--text); border-bottom-color: var(--accent)
 .chart { position: relative; flex: 1; display: flex; gap: 10px; align-items: flex-end; height: 240px; padding: 0 4px; border-bottom: 1px solid var(--line); }
 .chart .gridline { position: absolute; left: 0; right: 0; border-top: 1px solid var(--line); opacity: 0.7; }
 .chart .bars { position: relative; flex: 1; min-width: 0; height: 100%; display: flex; gap: 2px; align-items: flex-end; justify-content: center; }
+.legend[hidden] { display: none; }
+.chart .bars i:only-child { max-width: 44px; }
 .chart .bars i { flex: 1; max-width: 18px; border-radius: 3px 3px 0 0; }
 .chart-labels { display: flex; gap: 10px; padding: 0 4px; margin-left: 54px; }
 .chart-labels span { flex: 1; min-width: 0; text-align: center; line-height: 26px; font-size: 11px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

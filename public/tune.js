@@ -222,27 +222,64 @@ function showStats(stats) {
   showMatrix();
 }
 
-// The matrix of the active view (symbol by x3, x4, x5) and its chart underneath.
+// The table of the active view and its chart underneath.
 function showMatrix() {
-  const hit = state.view === 'hit';
   for (const tab of document.querySelectorAll('.stat-tab')) tab.classList.toggle('current', tab.dataset.view === state.view);
+  for (const button of document.querySelectorAll('.scale-btn')) button.classList.toggle('current', button.dataset.scale === state.scale);
+  const head = (...titles) => $('matrix-head').replaceChildren(...titles.map((title, i) => {
+    const th = document.createElement('th');
+    if (i) th.className = 'num';
+    th.textContent = title;
+    return th;
+  }));
+  const row = (...cells) => {
+    const tr = document.createElement('tr');
+    tr.append(cell(cells[0]), ...cells.slice(1).map((text) => cell(text, 'num')));
+    return tr;
+  };
+  const stats = state.stats;
+  $('legend').hidden = state.view === 'wins';
+
+  if (state.view === 'wins') {
+    // Winning spins by the size of the whole win.
+    $('matrix-hint').textContent = 'Base game, winning spins only: how many spins paid a win of this size, all lines of the spin together, in bets.';
+    $('chart-axis').textContent = 'Winning spins';
+    head('Win, x bet', 'Spins', 'Share of winning spins', '1 in x spins');
+    if (!stats) return;
+    const total = stats.baseWins.reduce((sum, b) => sum + b.spins, 0);
+    const range = (b) => (b.to === null ? `over ${b.from}` : `${b.from} – ${b.to}`);
+    $('matrix').replaceChildren(...stats.baseWins.map((b) => row(range(b), b.spins.toLocaleString('en'), total ? pct(b.spins / total) : '–', oneIn(b.spins / stats.sample.baseSpins))));
+    drawChart(stats.baseWins.map((b) => ({
+      label: b.to === null ? `>${b.from}` : `≤${b.to}`,
+      bars: [{ className: 's3', value: b.spins, title: `${range(b)} x bet: ${b.spins.toLocaleString('en')} spins` }],
+    })));
+    return;
+  }
+
+  const hit = state.view === 'hit';
   $('matrix-hint').textContent = hit
     ? 'Base game, line wins: one in how many spins pays a line of this symbol and length. A line that mixes wilds with a symbol counts for that symbol.'
     : 'Base game: share of the bet returned by line wins of this symbol and length. The cells add up to the base game RTP.';
   $('chart-axis').textContent = hit ? 'Line wins per 100 spins' : 'RTP, % of bet';
-  const stats = state.stats;
+  head('Symbol', 'x3', 'x4', 'x5');
   if (!stats) return;
   const value = (symbol, count) => stats.baseSymbols[symbol][count][hit ? 'hitRate' : 'rtp'];
-  const text = (x) => (hit ? oneIn(x) : pct(x));
-  $('matrix').replaceChildren(...Object.entries(state.symbols).map(([symbol, name]) => {
-    const tr = document.createElement('tr');
-    tr.append(cell(name), ...COUNTS.map((count) => cell(text(value(symbol, count)), 'num')));
-    return tr;
-  }));
+  $('matrix').replaceChildren(...Object.entries(state.symbols).map(([symbol, name]) =>
+    row(name, ...COUNTS.map((count) => (hit ? oneIn(value(symbol, count)) : pct(value(symbol, count)))))));
   // Chart: the same values in percent (line wins per 100 spins, or RTP in % of the bet).
-  const all = Object.keys(state.symbols).flatMap((symbol) => COUNTS.map((count) => 100 * value(symbol, count)));
-  const axis = yAxis(all, state.scale);
-  for (const button of document.querySelectorAll('.scale-btn')) button.classList.toggle('current', button.dataset.scale === state.scale);
+  drawChart(Object.entries(state.symbols).map(([symbol, name]) => ({
+    label: name,
+    bars: COUNTS.map((count) => {
+      const x = value(symbol, count);
+      return { className: `s${count}`, value: 100 * x, title: `${name} x${count}: ${hit ? `${(100 * x).toFixed(3)} per 100 spins (${oneIn(x)})` : pct(x, 3)}` };
+    }),
+  })));
+}
+
+// Bar chart: groups is [{ label, bars: [{ className, value, title }] }], one group per
+// label on the x axis. The y axis follows state.scale.
+function drawChart(groups) {
+  const axis = yAxis(groups.flatMap((group) => group.bars.map((bar) => bar.value)), state.scale);
   $('yaxis').replaceChildren(...axis.ticks.map((tick) => {
     const label = document.createElement('span');
     label.textContent = tickText(tick);
@@ -255,22 +292,21 @@ function showMatrix() {
     line.style.bottom = `${axis.at(tick)}%`;
     return line;
   });
-  $('chart').replaceChildren(...lines, ...Object.entries(state.symbols).map(([symbol, name]) => {
+  $('chart').replaceChildren(...lines, ...groups.map((group) => {
     const bars = document.createElement('div');
     bars.className = 'bars';
-    for (const count of COUNTS) {
-      const x = value(symbol, count);
+    for (const item of group.bars) {
       const bar = document.createElement('i');
-      bar.className = `s${count}`;
-      bar.style.height = `${x > 0 ? Math.max(axis.at(100 * x), 0.8) : 0}%`;
-      bar.title = `${name} x${count}: ${hit ? `${(100 * x).toFixed(3)} per 100 spins (${oneIn(x)})` : pct(x, 3)}`;
+      bar.className = item.className;
+      bar.style.height = `${item.value > 0 ? Math.max(axis.at(item.value), 0.8) : 0}%`;
+      bar.title = item.title;
       bars.append(bar);
     }
     return bars;
   }));
-  $('chart-labels').replaceChildren(...Object.values(state.symbols).map((name) => {
+  $('chart-labels').replaceChildren(...groups.map((group) => {
     const label = document.createElement('span');
-    label.textContent = name;
+    label.textContent = group.label;
     return label;
   }));
 }

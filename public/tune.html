@@ -86,10 +86,11 @@
       <div class="tabs stat-tabs">
         <button class="stat-tab current" type="button" data-view="hit">Base hit frequency</button>
         <button class="stat-tab" type="button" data-view="rtp">Base RTP per symbol</button>
+        <button class="stat-tab" type="button" data-view="wins">Base game cumulative</button>
       </div>
       <p class="hint" id="matrix-hint"></p>
       <table class="paytable matrix">
-        <thead><tr><th>Symbol</th><th class="num">x3</th><th class="num">x4</th><th class="num">x5</th></tr></thead>
+        <thead><tr id="matrix-head"></tr></thead>
         <tbody id="matrix"></tbody>
       </table>
       <div class="chart-head">
@@ -103,7 +104,7 @@
         <div class="chart" id="chart"></div>
       </div>
       <div class="chart-labels" id="chart-labels"></div>
-      <div class="legend"><span><i class="s3"></i>x3</span><span><i class="s4"></i>x4</span><span><i class="s5"></i>x5</span></div>
+      <div class="legend" id="legend"><span><i class="s3"></i>x3</span><span><i class="s4"></i>x4</span><span><i class="s5"></i>x5</span></div>
     </section>
   </main>
 

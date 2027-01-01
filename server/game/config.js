@@ -89,7 +89,7 @@ const MAX_WIN = 20000;
 // base reels, whatever happened before. The ordinary reels carry one scatter each, so
 // they rarely trigger; the rich reels bring most of the features and, more often,
 // two scatters and the anticipation that goes with them.
-const RICH_REELS = { chance: 0.1055 };
+const RICH_REELS = { chance: 0.1397 };
 
 // Free spins (server/game/freeSpins.js has the rules). Levels stack: moving up pauses
 // the level below, and when the upper level's spins run out play drops back to the

@@ -156,13 +156,18 @@ function spinHitRate(strips, spins = 200000, seed = 3) {
 
 // Plays `spins` paid spins of the base game only: a trigger is counted but its free
 // spins are not played. Returns the line win in bets and how often things happened.
+// Buckets for the size of a winning base game spin, in bets: bucket i holds the wins
+// above WIN_EDGES[i - 1] (0 for the first) up to and including WIN_EDGES[i]; one more
+// bucket at the end holds everything larger.
+const WIN_EDGES = [0.2, 0.5, 1, 2, 3, 5, 10, 20, 50, 100, 200, 500];
+
 function simulateBase(spins, seed = 1) {
   const rng = seededRng(seed);
   const bet = PAYLINES.length * 10;
   const game = baseGame();
   const least = game.need;
   // bySymbol: symbol -> { 3 | 4 | 5 -> { hits, win } }: line wins by what they paid for (win in bets).
-  const out = { spins, win: 0, winSq: 0, hits: 0, triggers: 0, richSpins: 0, fromRich: 0, twoScatters: 0, biggest: 0, gaps: [], bySymbol: {} };
+  const out = { spins, win: 0, winSq: 0, hits: 0, triggers: 0, richSpins: 0, fromRich: 0, twoScatters: 0, biggest: 0, gaps: [], bySymbol: {}, winBuckets: new Array(WIN_EDGES.length + 1).fill(0) };
   let since = 0;
   for (let i = 0; i < spins; i++) {
     // Base reels or scatter-rich reels, as the server draws them.
@@ -178,7 +183,11 @@ function simulateBase(spins, seed = 1) {
     const win = round.totalWin / bet;
     out.win += win;
     out.winSq += win * win;
-    if (win > 0) out.hits++;
+    if (win > 0) {
+      out.hits++;
+      const bucket = WIN_EDGES.findIndex((edge) => win <= edge + 1e-9);
+      out.winBuckets[bucket < 0 ? WIN_EDGES.length : bucket]++;
+    }
     for (const line of round.wins) {
       const row = out.bySymbol[line.symbol] || (out.bySymbol[line.symbol] = {});
       const cell = row[line.count] || (row[line.count] = { hits: 0, win: 0 });
@@ -261,5 +270,5 @@ function simulateFeatures(features, seed = 1) {
 
 module.exports = {
   seededRng, expectedInView, chanceInView, scatterCountChances, naturalTriggerChances, triggerGaps, triggerChances, baseReturn,
-  lineReturn, spinHitRate, simulateBase, simulateFeatures,
+  lineReturn, spinHitRate, simulateBase, WIN_EDGES, simulateFeatures,
 };
