@@ -150,6 +150,7 @@ app.get('/api/tune/state', (req, res) => res.json({
   live: tuning.liveParams(),
   saved: tuning.listSaved(),
   symbols: Object.fromEntries(Object.keys(config.PAYTABLE).map((s) => [s, (config.SYMBOLS[s] || {}).name || s])),
+  reelSymbols: Object.fromEntries(tuning.BASE_SYMBOLS.map((s) => [s, (config.SYMBOLS[s] || {}).name || s])),
 }));
 
 app.post('/api/tune/simulate', async (req, res) => {

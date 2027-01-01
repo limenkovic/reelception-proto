@@ -3,15 +3,23 @@
 // Tuning screen backend: runs a simulation for a set of parameters without touching
 // the running game, keeps saved parameter sets on disk, and puts a set live.
 //
-// A parameter set is { paytable, spins }: the paytable (symbol -> { 3, 4, 5 } in line
-// bets) and the free spins awarded: spins.base for 3, 4 and 5 scatters in the base
-// game, spins.level2 and spins.level3 for what those levels start with. The simulation runs in a child process
+// A parameter set is { paytable, spins, baseReels }:
+//   paytable   symbol -> { 3, 4, 5 } in line bets
+//   spins      free spins awarded: spins.base for 3, 4 and 5 scatters in the base game,
+//              spins.level2 and spins.level3 for what those levels start with
+//   baseReels  the base game reel sets, [{ id, name, weight, seed, counts }]: a spin is
+//              drawn from one of them with a chance in proportion to its weight.
+//              counts holds, per reel, how many of each symbol are on the strip. seed
+//              decides the order of the symbols; null keeps the strips the game has
+//              now, as long as the counts still match them.
+// The simulation runs in a child process
 // (scripts/tune_worker.js), so the game stays responsive and its paytable untouched.
 
 const fs = require('fs');
 const path = require('path');
 const { fork } = require('child_process');
 const config = require('./game/config');
+const { buildSet } = require('../scripts/lib/strips');
 
 const SAVE_DIR = path.join(__dirname, '..', 'data', 'tuning');
 const WORKER = path.join(__dirname, '..', 'scripts', 'tune_worker.js');
@@ -19,6 +27,14 @@ const SIM_TIMEOUT_MS = 120000;
 const COUNTS = [3, 4, 5];
 const MAX_PAY = 100000;
 const MAX_SPINS = 50;
+const MAX_ON_REEL = 200; // of one symbol
+const MIN_STRIP = 12;
+// The base game reel sets, in the order the tuning screen lists them.
+const BASE_SETS = [
+  { id: 'base', name: 'Base reels' },
+  { id: 'baseRich', name: 'Scatter-rich reels' },
+];
+const BASE_SYMBOLS = [...Object.keys(config.PAYTABLE), config.SCATTER];
 let revision = 1; // goes up with every push, so open games fetch the rules again
 
 // Returns a clean copy of the paytable, or null if it is not one: every paying symbol
@@ -51,8 +67,58 @@ function cleanSpins(spins) {
   return ok(spins.level2) && ok(spins.level3) ? { base, level2: spins.level2, level3: spins.level3 } : null;
 }
 
+// How many of each base game symbol a reel set carries, per reel.
+const countsOf = (strips) => strips.map((strip) =>
+  Object.fromEntries(BASE_SYMBOLS.map((symbol) => [symbol, strip.filter((s) => s === symbol).length])));
+const sameCounts = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+// Returns a clean copy of the base reel sets, or null. Left out, the live ones are used
+// (sets saved before the reels could be tuned).
+function cleanBaseReels(baseReels) {
+  if (baseReels === undefined) return liveBaseReels();
+  if (!Array.isArray(baseReels) || baseReels.length !== BASE_SETS.length) return null;
+  const out = [];
+  for (const [i, set] of BASE_SETS.entries()) {
+    const given = baseReels[i];
+    if (!given || given.id !== set.id || !Array.isArray(given.counts) || given.counts.length !== config.REELS) return null;
+    const weight = Number(given.weight);
+    if (!Number.isFinite(weight) || weight < 0 || weight > 1e6) return null;
+    const seed = given.seed === null || given.seed === undefined ? null : Number(given.seed);
+    if (seed !== null && (!Number.isInteger(seed) || seed < 0 || seed > 2 ** 31)) return null;
+    const counts = [];
+    for (const reel of given.counts) {
+      const row = {};
+      for (const symbol of BASE_SYMBOLS) {
+        const n = Number(reel && reel[symbol]);
+        if (!Number.isInteger(n) || n < 0 || n > MAX_ON_REEL) return null;
+        row[symbol] = n;
+      }
+      // Scatters are spaced out so that a reel never shows two: that needs room.
+      const others = Object.values(row).reduce((a, b) => a + b, 0) - row[config.SCATTER];
+      if (others < MIN_STRIP || others < 3 * row[config.SCATTER]) return null;
+      counts.push(row);
+    }
+    out.push({ id: set.id, name: set.name, weight, seed, counts });
+  }
+  return out.some((set) => set.weight > 0) ? out : null;
+}
+
+function liveBaseReels() {
+  const rich = config.RICH_REELS.chance;
+  const weights = [Math.round((1 - rich) * 10000) / 100, Math.round(rich * 10000) / 100];
+  return BASE_SETS.map((set, i) => ({ id: set.id, name: set.name, weight: weights[i], seed: null, counts: countsOf(config.REEL_SETS[set.id]) }));
+}
+
 // Puts a parameter set into the game config of this process.
 function applyTo(params) {
+  const total = params.baseReels.reduce((sum, set) => sum + set.weight, 0);
+  config.RICH_REELS.chance = params.baseReels[1].weight / total;
+  for (const set of params.baseReels) {
+    const live = config.REEL_SETS[set.id];
+    if (set.seed === null && sameCounts(set.counts, countsOf(live))) continue; // the strips as they are
+    // The strips are rewritten in place, so everything that holds them sees the change.
+    buildSet(set.counts, set.seed === null ? 1 : set.seed).forEach((strip, reel) => live[reel].splice(0, live[reel].length, ...strip));
+  }
   for (const [symbol, row] of Object.entries(params.paytable)) Object.assign(config.PAYTABLE[symbol], row);
   Object.assign(config.FREE_SPINS.awards, params.spins.base);
   config.FREE_SPINS.levelSpins[2] = params.spins.level2;
@@ -62,14 +128,16 @@ function applyTo(params) {
 // Returns a clean parameter set, or null.
 function cleanParams(params) {
   const paytable = cleanPaytable(params && params.paytable);
-  const spins = cleanSpins(params && params.spins);
-  return paytable && spins ? { paytable, spins } : null;
+  const spins = params && params.spins === undefined ? liveParams().spins : cleanSpins(params && params.spins);
+  const baseReels = cleanBaseReels(params && params.baseReels);
+  return paytable && spins && baseReels ? { paytable, spins, baseReels } : null;
 }
 
 // The parameters the game runs on now.
 const liveParams = () => ({
   paytable: cleanPaytable(config.PAYTABLE),
   spins: { base: { ...config.FREE_SPINS.awards }, level2: config.FREE_SPINS.levelSpins[2], level3: config.FREE_SPINS.levelSpins[3] },
+  baseReels: liveBaseReels(),
 });
 
 // Puts a parameter set live, for every round from now on.
@@ -109,4 +177,4 @@ function load(name) {
   return cleanParams(JSON.parse(fs.readFileSync(fileFor(name), 'utf8')));
 }
 
-module.exports = { cleanParams, cleanName, liveParams, applyTo, push, revision: () => revision, simulate, listSaved, save, load };
+module.exports = { BASE_SYMBOLS, cleanParams, cleanName, liveParams, applyTo, push, revision: () => revision, simulate, listSaved, save, load };

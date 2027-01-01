@@ -161,7 +161,8 @@ function simulateBase(spins, seed = 1) {
   const bet = PAYLINES.length * 10;
   const game = baseGame();
   const least = game.need;
-  const out = { spins, win: 0, winSq: 0, hits: 0, triggers: 0, richSpins: 0, fromRich: 0, twoScatters: 0, biggest: 0, gaps: [] };
+  // bySymbol: symbol -> { 3 | 4 | 5 -> { hits, win } }: line wins by what they paid for (win in bets).
+  const out = { spins, win: 0, winSq: 0, hits: 0, triggers: 0, richSpins: 0, fromRich: 0, twoScatters: 0, biggest: 0, gaps: [], bySymbol: {} };
   let since = 0;
   for (let i = 0; i < spins; i++) {
     // Base reels or scatter-rich reels, as the server draws them.
@@ -178,6 +179,12 @@ function simulateBase(spins, seed = 1) {
     out.win += win;
     out.winSq += win * win;
     if (win > 0) out.hits++;
+    for (const line of round.wins) {
+      const row = out.bySymbol[line.symbol] || (out.bySymbol[line.symbol] = {});
+      const cell = row[line.count] || (row[line.count] = { hits: 0, win: 0 });
+      cell.hits++;
+      cell.win += line.payout / bet;
+    }
     if (win > out.biggest) out.biggest = win;
     if (round.scatters.count >= least) out.triggers++;
     else if (round.scatters.count === least - 1) out.twoScatters++;

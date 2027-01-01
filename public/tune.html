@@ -21,6 +21,7 @@
     <section class="panel params">
       <div class="tabs">
         <button class="tab current" type="button" data-tab="paytable">Paytable</button>
+        <button class="tab" type="button" data-tab="reels">Base reels</button>
         <button class="tab" type="button" data-tab="mechanics">Free spins</button>
       </div>
 
@@ -29,6 +30,20 @@
         <table class="paytable">
           <thead><tr><th>Symbol</th><th class="num">3</th><th class="num">4</th><th class="num">5</th></tr></thead>
           <tbody id="paytable"></tbody>
+        </table>
+      </div>
+
+      <div class="tab-body" id="tab-reels" hidden>
+        <p class="hint">Every base game spin is drawn from one of these reel sets, with a chance in proportion to its weight. Click a set to edit how many of each symbol sit on each reel. The order of the symbols on a strip is shuffled; scatters are spaced so a reel never shows two.</p>
+        <table class="paytable reelsets">
+          <thead><tr><th>Reel set</th><th class="num">Weight</th><th class="num">Drawn</th></tr></thead>
+          <tbody id="reelsets"></tbody>
+        </table>
+        <h3 id="reel-title"></h3>
+        <table class="paytable counts">
+          <thead><tr><th>Symbol</th><th class="num">Reel 1</th><th class="num">Reel 2</th><th class="num">Reel 3</th><th class="num">Reel 4</th><th class="num">Reel 5</th></tr></thead>
+          <tbody id="reel-counts"></tbody>
+          <tfoot><tr id="reel-lengths"></tr></tfoot>
         </table>
       </div>
 
@@ -45,10 +60,11 @@
 
       <div class="actions">
         <button id="apply" type="button" class="primary">Apply</button>
+        <button id="shuffle" type="button" title="Shuffles the symbols on every base reel strip and runs the simulation">Shuffle</button>
         <button id="revert" type="button">Reset to live</button>
         <button id="push" type="button">Push to server</button>
       </div>
-      <p class="hint" id="push-note">Apply runs the simulation only. Push to server makes the game use this paytable and these spins for every round from now on, until the server restarts.</p>
+      <p class="hint" id="push-note">Apply runs the simulation only; it reshuffles a reel set whose symbol counts changed. Shuffle reshuffles every base reel set and runs the simulation. Push to server makes the game use what is shown here for every round from now on, until the server restarts.</p>
       <div class="saves">
         <input id="save-name" type="text" placeholder="Name" maxlength="60">
         <button id="save" type="button">Save</button>
@@ -66,6 +82,28 @@
         <div class="stat"><span class="label">Base hit frequency</span><span class="value" id="hit">–</span></div>
       </div>
       <p class="hint" id="sample">Press Apply to run the simulation.</p>
+
+      <div class="tabs stat-tabs">
+        <button class="stat-tab current" type="button" data-view="hit">Base hit frequency</button>
+        <button class="stat-tab" type="button" data-view="rtp">Base RTP per symbol</button>
+      </div>
+      <p class="hint" id="matrix-hint"></p>
+      <table class="paytable matrix">
+        <thead><tr><th>Symbol</th><th class="num">x3</th><th class="num">x4</th><th class="num">x5</th></tr></thead>
+        <tbody id="matrix"></tbody>
+      </table>
+      <div class="chart-head">
+        <span class="axis" id="chart-axis"></span>
+        <span class="scale">
+          <button class="scale-btn current" type="button" data-scale="log">Log</button><button class="scale-btn" type="button" data-scale="linear">Linear</button>
+        </span>
+      </div>
+      <div class="chart-wrap">
+        <div class="yaxis" id="yaxis"></div>
+        <div class="chart" id="chart"></div>
+      </div>
+      <div class="chart-labels" id="chart-labels"></div>
+      <div class="legend"><span><i class="s3"></i>x3</span><span><i class="s4"></i>x4</span><span><i class="s5"></i>x5</span></div>
     </section>
   </main>
 

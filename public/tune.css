@@ -1,5 +1,5 @@
 /* Tuning screen: parameters on the left, stats on the right. Builds on admin.css. */
-main.tune { grid-template-columns: minmax(340px, 440px) 1fr; align-items: start; max-width: none; }
+main.tune { grid-template-columns: minmax(360px, 560px) 1fr; align-items: start; max-width: none; }
 @media (max-width: 900px) { main.tune { grid-template-columns: 1fr; } }
 
 .pick { color: var(--dim); font-size: 13px; }
@@ -68,3 +68,37 @@ h3 { font: 600 13px 'Montserrat', system-ui, sans-serif; margin: 18px 0 8px; col
 .choices input[type='checkbox'] { accent-color: var(--accent); width: 16px; height: 16px; }
 .changed { border-color: var(--accent) !important; color: var(--accent); }
 label.changed-box { color: var(--accent); }
+
+/* Base reel sets: the list, then the counts of the selected set. */
+.reelsets tr.current .set-name { color: var(--accent); border-color: var(--accent); }
+.set-name { width: 100%; text-align: left; }
+.counts input { width: 58px; }
+.counts tfoot td { color: var(--dim); font-size: 13px; padding-top: 8px; font-variant-numeric: tabular-nums; }
+.counts tfoot td.num { padding-right: 15px; }
+
+/* Stats: the matrix of the active view and its chart. */
+.stat-tabs { margin-top: 22px; }
+button.stat-tab { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--dim); font: 600 14px 'Montserrat', system-ui, sans-serif; padding: 6px 10px; }
+button.stat-tab.current { color: var(--text); border-bottom-color: var(--accent); }
+.matrix { max-width: 520px; }
+.matrix td { padding: 5px 6px; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.stats.running .matrix td.num, .stats.running .chart { opacity: 0.35; }
+.chart-head { display: flex; align-items: center; justify-content: space-between; margin-top: 22px; font-size: 12px; color: var(--dim); }
+.scale-btn { padding: 4px 10px; font-size: 12px; border-radius: 0; color: var(--dim); }
+.scale-btn:first-child { border-radius: 6px 0 0 6px; }
+.scale-btn:last-child { border-radius: 0 6px 6px 0; margin-left: -1px; }
+.scale-btn.current { color: #1a1608; background: var(--accent); border-color: var(--accent); }
+.chart-wrap { display: flex; margin-top: 14px; }
+.yaxis { position: relative; width: 54px; height: 240px; flex: none; }
+.yaxis span { position: absolute; right: 8px; transform: translateY(50%); font-size: 11px; color: var(--dim); font-variant-numeric: tabular-nums; }
+.chart { position: relative; flex: 1; display: flex; gap: 10px; align-items: flex-end; height: 240px; padding: 0 4px; border-bottom: 1px solid var(--line); }
+.chart .gridline { position: absolute; left: 0; right: 0; border-top: 1px solid var(--line); opacity: 0.7; }
+.chart .bars { position: relative; flex: 1; min-width: 0; height: 100%; display: flex; gap: 2px; align-items: flex-end; justify-content: center; }
+.chart .bars i { flex: 1; max-width: 18px; border-radius: 3px 3px 0 0; }
+.chart-labels { display: flex; gap: 10px; padding: 0 4px; margin-left: 54px; }
+.chart-labels span { flex: 1; min-width: 0; text-align: center; line-height: 26px; font-size: 11px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.legend { display: flex; gap: 18px; margin-top: 10px; font-size: 12px; color: var(--dim); align-items: center; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; }
+.s3 { background: #5b8def; }
+.s4 { background: #e0a83a; }
+.s5 { background: #d9577b; }

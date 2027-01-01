@@ -68,15 +68,29 @@ restarts.
 
 ### Tuning screen
 
-`/tune` (linked from the admin page): parameters on the left, simulated stats on the
-right. The parameters are the paytable and the free spins awarded (3, 4 and 5 scatters
-in the base game, and what levels 2 and 3 start with); the stats are total, base game
-and free spins RTP, how often free spins start, and the base game hit frequency. Apply
-runs a simulation of the edited values in a child process (1,000,000 base game spins
-and 100,000 features, a few seconds) without touching the running game. A set of values
-can be saved and loaded by name (`data/tuning/*.json`, not in git) and pushed to the
-server, which then uses it for every new round until it restarts. A push is refused
-while a player is in free spins.
+`/tune` (linked from the admin page): parameters on the left, simulated stats on the right.
+
+Parameters, one tab each:
+
+- Paytable: payouts for 3, 4 and 5 of a kind.
+- Base reels: the base game reel sets with a weight each (a spin is drawn from a set
+  with a chance in proportion to its weight). Clicking a set shows how many of each
+  symbol sit on each of its reels, to edit.
+- Free spins: spins for 3, 4 and 5 scatters, and what levels 2 and 3 start with.
+
+Apply runs a simulation of the edited values in a child process (1,000,000 base game
+spins and 100,000 features, a few seconds) without touching the running game. A reel
+set whose symbol counts changed is reshuffled first; Shuffle reshuffles every base reel
+set and runs the simulation.
+
+Stats: total, base game and free spins RTP, how often free spins start and the base
+game hit frequency in the header. Below, two tabs with a symbol by x3 / x4 / x5 matrix
+and a bar chart: base game hit frequency (1 in x spins) and base game RTP per symbol.
+
+A set of values can be saved and loaded by name (`data/tuning/*.json`, not in git) and
+pushed to the server, which then uses it for every new round until it restarts. A push
+is refused while a player is in free spins. The paytable the game starts with is the
+saved set `pt1`, copied into `server/game/config.js`.
 
 ## Buy bonus
 

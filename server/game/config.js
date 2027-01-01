@@ -24,10 +24,10 @@ const SYMBOLS = {
   Q: { name: 'Queen' },
   K: { name: 'King' },
   A: { name: 'Ace' },
-  BOSS: { name: 'Boss' },
   SOLDIER: { name: 'Soldier' },
   ARCHITECT: { name: 'Architect' },
   HACKER: { name: 'Hacker' },
+  BOSS: { name: 'Boss' },
   AGENT: { name: 'Agent' },
   WILD: { name: 'Wild' },
   CASH: { name: 'Multiplier' },
@@ -38,16 +38,16 @@ const SYMBOLS = {
 
 // Payouts as multiples of the line bet, indexed by count of matching symbols (3, 4, 5).
 const PAYTABLE = {
-  J: { 3: 3, 4: 10, 5: 40 },
-  Q: { 3: 3, 4: 10, 5: 40 },
-  K: { 3: 5, 4: 15, 5: 60 },
-  A: { 3: 5, 4: 15, 5: 60 },
-  BOSS: { 3: 10, 4: 30, 5: 120 },
-  SOLDIER: { 3: 12, 4: 40, 5: 160 },
-  ARCHITECT: { 3: 15, 4: 50, 5: 200 },
-  HACKER: { 3: 20, 4: 75, 5: 300 },
-  AGENT: { 3: 30, 4: 150, 5: 750 },
-  WILD: { 3: 30, 4: 150, 5: 750 },
+  J: { 3: 2, 4: 6, 5: 20 },
+  Q: { 3: 2, 4: 6, 5: 20 },
+  K: { 3: 3, 4: 10, 5: 30 },
+  A: { 3: 3, 4: 10, 5: 30 },
+  SOLDIER: { 3: 10, 4: 30, 5: 100 },
+  ARCHITECT: { 3: 10, 4: 30, 5: 100 },
+  HACKER: { 3: 10, 4: 30, 5: 100 },
+  BOSS: { 3: 15, 4: 50, 5: 150 },
+  AGENT: { 3: 15, 4: 50, 5: 150 },
+  WILD: { 3: 15, 4: 50, 5: 200 },
 };
 
 // Multiplier symbols (CASH) are on the free spins reels only. They pay nothing, do not

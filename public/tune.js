@@ -1,16 +1,26 @@
 'use strict';
 
-// Tuning screen. The left side edits a parameter set ({ paytable, spins }); Apply sends
-// it to the server, which simulates the base game and the free spins separately and
-// returns the stats shown on the right. Sets can be saved, loaded, and pushed live.
+// Tuning screen. The left side edits a parameter set ({ paytable, spins, baseReels });
+// Apply sends it to the server, which simulates the base game and the free spins
+// separately and returns the stats shown on the right. Sets can be saved, loaded, and
+// pushed live.
 
 const COUNTS = [3, 4, 5];
 const $ = (id) => document.getElementById(id);
+const BAD_INPUT = 'Payouts and symbol counts must be whole numbers, 0 or more; spins 1 or more; weights 0 or more. A reel needs at least 12 symbols besides scatters, and three for every scatter.';
 
 const state = {
-  symbols: {}, // symbol -> display name
+  symbols: {}, // paying symbol -> display name
+  reelSymbols: {}, // symbol that can sit on a base reel -> display name
   applied: null, // the parameter set the stats on screen belong to
+  stats: null, // the stats on screen
+  view: 'hit', // which matrix the right side shows: hit | rtp
+  scale: 'log', // y axis of the chart: log | linear
   inputs: {}, // symbol -> { count -> input }
+  // Base reel sets as edited: [{ id, name, weight, seed, counts: [{ symbol: n } per reel] }].
+  // seed null = the strips the game has now.
+  reels: [],
+  reel: 0, // index of the reel set whose counts are shown
 };
 
 async function api(path, body) {
@@ -25,28 +35,35 @@ function setStatus(text, isError = false) {
   $('status').classList.toggle('error', isError);
 }
 
-// The parameter set as it stands in the form, or null if a field is not a whole number.
+const copy = (value) => JSON.parse(JSON.stringify(value));
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const whole = (value, least = 0) => Number.isInteger(value) && value >= least;
+
+// The parameter set as it stands in the form, or null if a field is not valid.
 function readParams() {
   const paytable = {};
   for (const [symbol, row] of Object.entries(state.inputs)) {
     paytable[symbol] = {};
     for (const count of COUNTS) {
       const value = Number(row[count].value);
-      if (row[count].value.trim() === '' || !Number.isInteger(value) || value < 0) return null;
+      if (row[count].value.trim() === '' || !whole(value)) return null;
       paytable[symbol][count] = value;
     }
   }
   const spins = {};
   for (const field of mechanicsFields()) {
-    let value;
-    if (field.type === 'checkbox') value = field.checked;
-    else if (field.type === 'number') {
-      value = Number(field.value);
-      if (field.value.trim() === '' || !Number.isInteger(value) || value < 1) return null;
-    } else value = field.value;
+    const value = Number(field.value);
+    if (field.value.trim() === '' || !whole(value, 1)) return null;
     setPath(spins, field.dataset.key, value);
   }
-  return { paytable, spins };
+  for (const set of state.reels) {
+    if (!(set.weight >= 0)) return null;
+    for (const reel of set.counts) {
+      if (!Object.values(reel).every((n) => whole(n))) return null;
+    }
+  }
+  if (!state.reels.some((set) => set.weight > 0)) return null;
+  return { paytable, spins, baseReels: copy(state.reels) };
 }
 
 // The spins inputs: each names the value it edits in data-key ("base.3").
@@ -58,60 +75,130 @@ function setPath(object, key, value) {
   for (const part of parts.slice(0, -1)) at = at[part] = at[part] || {};
   at[parts[parts.length - 1]] = value;
 }
-const fieldValue = (field) => (field.type === 'checkbox' ? field.checked : field.type === 'number' ? Number(field.value) : field.value);
 
 // Marks the fields that differ from what the stats were run with.
 function markChanges() {
   let changed = false;
-  for (const [symbol, row] of Object.entries(state.inputs)) {
-    for (const count of COUNTS) {
-      const differs = !state.applied || Number(row[count].value) !== state.applied.paytable[symbol][count];
-      row[count].classList.toggle('changed', differs);
-      changed = changed || differs;
-    }
-  }
-  for (const field of mechanicsFields()) {
-    const differs = !state.applied || fieldValue(field) !== getPath(state.applied.spins, field.dataset.key);
-    if (field.type === 'checkbox') field.parentElement.classList.toggle('changed-box', differs);
-    else field.classList.toggle('changed', differs);
+  const mark = (input, differs) => {
+    input.classList.toggle('changed', differs);
     changed = changed || differs;
+  };
+  for (const [symbol, row] of Object.entries(state.inputs)) {
+    for (const count of COUNTS) mark(row[count], !state.applied || Number(row[count].value) !== state.applied.paytable[symbol][count]);
   }
+  for (const field of mechanicsFields()) mark(field, !state.applied || Number(field.value) !== getPath(state.applied.spins, field.dataset.key));
+  const was = state.applied && state.applied.baseReels;
+  for (const input of document.querySelectorAll('#reelsets input')) {
+    const i = Number(input.dataset.set);
+    mark(input, !was || state.reels[i].weight !== was[i].weight);
+  }
+  for (const input of document.querySelectorAll('#reel-counts input')) {
+    const { reel, symbol } = input.dataset;
+    mark(input, !was || state.reels[state.reel].counts[reel][symbol] !== was[state.reel].counts[reel][symbol]);
+  }
+  // A set edited while another is on screen still counts.
+  if (was && !same(state.reels.map((s) => s.counts), was.map((s) => s.counts))) changed = true;
   document.querySelector('.stats').classList.toggle('stale', Boolean(state.applied) && changed);
 }
 
 function showParams(params) {
-  for (const field of mechanicsFields()) {
-    const value = getPath(params.spins, field.dataset.key);
-    if (field.type === 'checkbox') field.checked = Boolean(value);
-    else field.value = value;
-  }
+  for (const field of mechanicsFields()) field.value = getPath(params.spins, field.dataset.key);
   for (const [symbol, row] of Object.entries(state.inputs)) {
     for (const count of COUNTS) row[count].value = params.paytable[symbol][count];
   }
+  state.reels = copy(params.baseReels);
+  state.reel = Math.min(state.reel, state.reels.length - 1);
+  renderReelSets();
+  renderReelCounts();
   markChanges();
+}
+
+function numberInput(value, onInput) {
+  const input = document.createElement('input');
+  input.type = 'number';
+  input.min = '0';
+  input.step = '1';
+  input.required = true;
+  if (value !== undefined) input.value = value;
+  input.addEventListener('input', () => { if (onInput) onInput(input); markChanges(); });
+  return input;
+}
+
+function cell(text, className = '') {
+  const td = document.createElement('td');
+  if (className) td.className = className;
+  if (text instanceof Node) td.append(text); else td.textContent = text;
+  return td;
 }
 
 function buildPaytable() {
   $('paytable').replaceChildren(...Object.entries(state.symbols).map(([symbol, name]) => {
     const tr = document.createElement('tr');
-    const label = document.createElement('td');
-    label.textContent = name;
-    tr.append(label);
+    tr.append(cell(name));
     state.inputs[symbol] = {};
     for (const count of COUNTS) {
-      const td = document.createElement('td');
-      td.className = 'num';
-      const input = document.createElement('input');
-      input.type = 'number';
-      input.min = '0';
-      input.step = '1';
-      input.required = true;
-      input.addEventListener('input', markChanges);
+      const input = numberInput();
       state.inputs[symbol][count] = input;
-      td.append(input);
-      tr.append(td);
+      tr.append(cell(input, 'num'));
     }
     return tr;
+  }));
+}
+
+// The list of base reel sets: name (click to edit its counts), weight, share of spins.
+function renderReelSets() {
+  $('reelsets').replaceChildren(...state.reels.map((set, i) => {
+    const tr = document.createElement('tr');
+    tr.className = i === state.reel ? 'current' : '';
+    const name = document.createElement('button');
+    name.type = 'button';
+    name.className = 'set-name';
+    name.textContent = set.name;
+    name.addEventListener('click', () => { state.reel = i; renderReelSets(); renderReelCounts(); markChanges(); });
+    const weight = numberInput(set.weight, (input) => { set.weight = input.value.trim() === '' ? NaN : Number(input.value); renderShares(); });
+    weight.step = 'any';
+    weight.dataset.set = i;
+    const share = cell('', 'num share');
+    tr.append(cell(name), cell(weight, 'num'), share);
+    return tr;
+  }));
+  renderShares();
+}
+
+function renderShares() {
+  const total = state.reels.reduce((sum, set) => sum + (set.weight > 0 ? set.weight : 0), 0);
+  document.querySelectorAll('#reelsets .share').forEach((td, i) => {
+    const weight = state.reels[i].weight;
+    td.textContent = total > 0 && weight >= 0 ? `${((100 * weight) / total).toFixed(2)}%` : '–';
+  });
+}
+
+// The symbol counts of the selected reel set: one row per symbol, one column per reel.
+function renderReelCounts() {
+  const set = state.reels[state.reel];
+  $('reel-title').textContent = `${set.name}: symbols per reel`;
+  $('reel-counts').replaceChildren(...Object.entries(state.reelSymbols).map(([symbol, name]) => {
+    const tr = document.createElement('tr');
+    tr.append(cell(name));
+    set.counts.forEach((reel, index) => {
+      const input = numberInput(reel[symbol], (field) => {
+        reel[symbol] = field.value.trim() === '' ? NaN : Number(field.value);
+        renderReelLengths();
+      });
+      input.dataset.reel = index;
+      input.dataset.symbol = symbol;
+      tr.append(cell(input, 'num'));
+    });
+    return tr;
+  }));
+  renderReelLengths();
+}
+
+function renderReelLengths() {
+  const set = state.reels[state.reel];
+  $('reel-lengths').replaceChildren(cell('Strip length'), ...set.counts.map((reel) => {
+    const total = Object.values(reel).reduce((sum, n) => sum + (n > 0 ? n : 0), 0);
+    return cell(String(total), 'num');
   }));
 }
 
@@ -121,21 +208,110 @@ function showSaved(names, selected) {
   $('load').disabled = names.length === 0;
 }
 
-const pct = (x) => `${(100 * x).toFixed(2)}%`;
+const pct = (x, digits = 2) => `${(100 * x).toFixed(digits)}%`;
+const oneIn = (rate) => (rate > 0 ? `1:${(1 / rate).toLocaleString('en', { maximumFractionDigits: 1 / rate < 100 ? 1 : 0 })}` : '–');
 
 function showStats(stats) {
+  state.stats = stats;
   $('rtp-total').textContent = pct(stats.rtp.total);
   $('rtp-base').textContent = pct(stats.rtp.base);
   $('rtp-fs').textContent = pct(stats.rtp.freeSpins);
   $('fs-every').textContent = stats.freeSpinsEvery ? `${stats.freeSpinsEvery.toFixed(1)} spins` : 'never';
   $('hit').textContent = pct(stats.baseHitRate);
   $('sample').textContent = `Simulated on ${stats.sample.baseSpins.toLocaleString('en')} base game spins and ${stats.sample.features.toLocaleString('en')} free spins features, in ${stats.seconds.toFixed(1)} s. Free spins RTP is the average feature (${stats.averageFeature.toFixed(1)} x bet) times how often one starts.`;
+  showMatrix();
 }
 
-async function apply() {
+// The matrix of the active view (symbol by x3, x4, x5) and its chart underneath.
+function showMatrix() {
+  const hit = state.view === 'hit';
+  for (const tab of document.querySelectorAll('.stat-tab')) tab.classList.toggle('current', tab.dataset.view === state.view);
+  $('matrix-hint').textContent = hit
+    ? 'Base game, line wins: one in how many spins pays a line of this symbol and length. A line that mixes wilds with a symbol counts for that symbol.'
+    : 'Base game: share of the bet returned by line wins of this symbol and length. The cells add up to the base game RTP.';
+  $('chart-axis').textContent = hit ? 'Line wins per 100 spins' : 'RTP, % of bet';
+  const stats = state.stats;
+  if (!stats) return;
+  const value = (symbol, count) => stats.baseSymbols[symbol][count][hit ? 'hitRate' : 'rtp'];
+  const text = (x) => (hit ? oneIn(x) : pct(x));
+  $('matrix').replaceChildren(...Object.entries(state.symbols).map(([symbol, name]) => {
+    const tr = document.createElement('tr');
+    tr.append(cell(name), ...COUNTS.map((count) => cell(text(value(symbol, count)), 'num')));
+    return tr;
+  }));
+  // Chart: the same values in percent (line wins per 100 spins, or RTP in % of the bet).
+  const all = Object.keys(state.symbols).flatMap((symbol) => COUNTS.map((count) => 100 * value(symbol, count)));
+  const axis = yAxis(all, state.scale);
+  for (const button of document.querySelectorAll('.scale-btn')) button.classList.toggle('current', button.dataset.scale === state.scale);
+  $('yaxis').replaceChildren(...axis.ticks.map((tick) => {
+    const label = document.createElement('span');
+    label.textContent = tickText(tick);
+    label.style.bottom = `${axis.at(tick)}%`;
+    return label;
+  }));
+  const lines = axis.ticks.map((tick) => {
+    const line = document.createElement('div');
+    line.className = 'gridline';
+    line.style.bottom = `${axis.at(tick)}%`;
+    return line;
+  });
+  $('chart').replaceChildren(...lines, ...Object.entries(state.symbols).map(([symbol, name]) => {
+    const bars = document.createElement('div');
+    bars.className = 'bars';
+    for (const count of COUNTS) {
+      const x = value(symbol, count);
+      const bar = document.createElement('i');
+      bar.className = `s${count}`;
+      bar.style.height = `${x > 0 ? Math.max(axis.at(100 * x), 0.8) : 0}%`;
+      bar.title = `${name} x${count}: ${hit ? `${(100 * x).toFixed(3)} per 100 spins (${oneIn(x)})` : pct(x, 3)}`;
+      bars.append(bar);
+    }
+    return bars;
+  }));
+  $('chart-labels').replaceChildren(...Object.values(state.symbols).map((name) => {
+    const label = document.createElement('span');
+    label.textContent = name;
+    return label;
+  }));
+}
+
+const tickText = (tick) => (tick >= 1 ? tick.toLocaleString('en') : String(Number(tick.toPrecision(3))));
+
+// Y axis for the chart values: round tick values and at(v), the height of v in percent
+// of the plot. Linear runs from 0; logarithmic covers whole decades around the values.
+function yAxis(values, scale) {
+  const positive = values.filter((v) => v > 0);
+  const most = positive.length ? Math.max(...positive) : 1;
+  if (scale === 'log') {
+    const hi = Math.ceil(Math.log10(most) - 1e-9);
+    const lo = Math.min(Math.floor(Math.log10(Math.min(...positive, most)) + 1e-9), hi - 1);
+    const ticks = [];
+    for (let e = lo; e <= hi; e++) ticks.push(10 ** e);
+    return { ticks, at: (v) => (v > 0 ? Math.max(0, (100 * (Math.log10(v) - lo)) / (hi - lo)) : 0) };
+  }
+  // About five steps of 1, 2 or 5 times a power of ten.
+  const rough = most / 5;
+  const power = 10 ** Math.floor(Math.log10(rough));
+  const step = [1, 2, 5, 10].map((m) => m * power).find((s) => s >= rough);
+  const top = Math.ceil(most / step - 1e-9) * step;
+  const ticks = [];
+  for (let t = 0; t <= top + step / 2; t += step) ticks.push(Number(t.toPrecision(12)));
+  return { ticks, at: (v) => (100 * v) / top };
+}
+
+const newSeed = () => 1 + Math.floor(Math.random() * 1e9);
+
+// Runs the simulation. A reel set whose counts changed since the last run gets a new
+// shuffle; with `shuffleAll` every set does.
+async function apply(shuffleAll = false) {
+  const was = state.applied && state.applied.baseReels;
+  state.reels.forEach((set, i) => {
+    if (shuffleAll === true || (was && !same(set.counts, was[i].counts))) set.seed = newSeed();
+  });
   const params = readParams();
-  if (!params) return setStatus('Every payout must be a whole number, 0 or more, and every number of spins 1 or more.', true);
+  if (!params) return setStatus(BAD_INPUT, true);
   $('apply').disabled = true;
+  $('shuffle').disabled = true;
   document.querySelector('.stats').classList.add('running');
   setStatus('Simulating…');
   try {
@@ -147,6 +323,7 @@ async function apply() {
     setStatus(err.message, true);
   } finally {
     $('apply').disabled = false;
+    $('shuffle').disabled = false;
     document.querySelector('.stats').classList.remove('running');
   }
   return undefined;
@@ -155,18 +332,27 @@ async function apply() {
 async function init() {
   const data = await api('/api/tune/state');
   state.symbols = data.symbols;
+  state.reelSymbols = data.reelSymbols;
   buildPaytable();
   showParams(data.live);
   showSaved(data.saved);
+  showMatrix();
 
-  for (const field of mechanicsFields()) field.addEventListener(field.type === 'number' ? 'input' : 'change', markChanges);
+  for (const field of mechanicsFields()) field.addEventListener('input', markChanges);
   for (const tab of document.querySelectorAll('.tab')) {
     tab.addEventListener('click', () => {
       for (const other of document.querySelectorAll('.tab')) other.classList.toggle('current', other === tab);
       for (const body of document.querySelectorAll('.tab-body')) body.hidden = body.id !== `tab-${tab.dataset.tab}`;
     });
   }
-  $('apply').addEventListener('click', apply);
+  for (const tab of document.querySelectorAll('.stat-tab')) {
+    tab.addEventListener('click', () => { state.view = tab.dataset.view; showMatrix(); });
+  }
+  for (const button of document.querySelectorAll('.scale-btn')) {
+    button.addEventListener('click', () => { state.scale = button.dataset.scale; showMatrix(); });
+  }
+  $('apply').addEventListener('click', () => apply());
+  $('shuffle').addEventListener('click', () => apply(true));
 
   $('revert').addEventListener('click', async () => {
     try { showParams((await api('/api/tune/state')).live); setStatus('Showing the live values.'); } catch (err) { setStatus(err.message, true); }
@@ -174,8 +360,8 @@ async function init() {
 
   $('push').addEventListener('click', async () => {
     const params = readParams();
-    if (!params) return setStatus('Every payout must be a whole number, 0 or more, and every number of spins 1 or more.', true);
-    if (!window.confirm('Make the game use this paytable and these spins for every round from now on?')) return undefined;
+    if (!params) return setStatus(BAD_INPUT, true);
+    if (!window.confirm('Make the game use this paytable, these spins and these base reels for every round from now on?')) return undefined;
     try { await api('/api/tune/push', params); setStatus('Pushed: the game now runs on these values.'); } catch (err) { setStatus(err.message, true); }
     return undefined;
   });
@@ -183,7 +369,7 @@ async function init() {
   $('save').addEventListener('click', async () => {
     const params = readParams();
     const name = $('save-name').value.trim();
-    if (!params) return setStatus('Every payout must be a whole number, 0 or more, and every number of spins 1 or more.', true);
+    if (!params) return setStatus(BAD_INPUT, true);
     if (!name) return setStatus('Give the set a name first.', true);
     try {
       const result = await api('/api/tune/save', { name, params });

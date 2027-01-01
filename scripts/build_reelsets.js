@@ -18,12 +18,13 @@ const { writeReelSets } = require('./lib/reelsetFile');
 
 const reels = (make) => [0, 1, 2, 3, 4].map(make);
 
-// Low paying J Q K A, high paying BOSS SOLDIER ARCHITECT HACKER AGENT.
+// Low paying J Q K A, high paying SOLDIER ARCHITECT HACKER, then BOSS and AGENT, which
+// pay more and are rarer.
 
 // Base game: mostly low symbols, few portraits. Wilds are the main dial for the line
 // return. The reels are long, so that one scatter per reel makes a natural trigger
 // rare; the scatter-rich copy (five per reel) brings most of the features.
-const BASE = { J: 13, Q: 12, K: 12, A: 11, BOSS: 4, SOLDIER: 3, ARCHITECT: 3, HACKER: 3, AGENT: 2 };
+const BASE = { J: 13, Q: 12, K: 12, A: 11, SOLDIER: 4, ARCHITECT: 4, HACKER: 3, BOSS: 2, AGENT: 2 };
 const BASE_WILDS = [2, 3, 3, 1, 1];
 const baseReel = (i, scatters) => ({ ...BASE, ...(i % 2 ? { J: BASE.J + 1 } : {}), WILD: BASE_WILDS[i], SILVER: scatters });
 
