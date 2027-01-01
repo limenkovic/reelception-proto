@@ -140,3 +140,20 @@ test('frozen wilds alone do not let the R open the next level', () => {
   const newWild = spin(frozenOnly.freeSpins, { '4,1': 'EMERALD', '1,1': 'WILD' });
   assert.equal(freeSpins.currentLevel(newWild.freeSpins), 3);
 });
+
+test('only multipliers that land on level 3 reach the gold lock', () => {
+  let state = spin(start(), { '4,1': 'DIAMOND', '3,0': 'CASH' }).freeSpins;
+  const l2 = spin(state, { '3,0': 'CASH' }, true);
+  assert.equal(l2.collected, 'silver');
+  const up = spin(l2.freeSpins, { '4,1': 'EMERALD', '3,0': 'CASH' });
+  assert.equal(up.collected, 'silver');
+  const silver = up.freeSpins.silver.multiplier;
+  const miss = spin({ ...up.freeSpins, counters: [5, 2, 2] }, { '3,0': 'CASH' });
+  assert.equal(miss.collected, null);
+  assert.equal(miss.freeSpins.gold.multiplier, 0);
+  const hit = spin(miss.freeSpins, { '3,0': 'CASH' }, true);
+  assert.equal(hit.collected, 'gold');
+  assert.equal(hit.freeSpins.gold.multiplier, hit.multiplier.fromSymbols); // nothing inherited from silver
+  assert.equal(hit.freeSpins.silver.multiplier, silver);
+  assert.equal(hit.multiplier.applied, silver + hit.multiplier.fromSymbols); // each value counted once
+});

@@ -21,7 +21,7 @@ const WIN_CYCLE_MS = 1400; // how long each winning line and its amount are show
 const WIN_MULT_HOLD_MS = 500; // line win with the multiplier under it, before the count-up
 const WIN_COUNT_MS = 1000; // count-up to the multiplied win, while the multiplier fades
 const WIN_MULT_AFTER_MS = 600; // the multiplied win stays this long
-const API_VERSION = 7; // what this page expects from the server (see server/index.js)
+const API_VERSION = 8; // what this page expects from the server (see server/index.js)
 const SCATTER_SHOW_MS = 1300; // scatters pulse this long before an announcement
 const OVERLAY_MS = 2200; // how long a timed announcement stays up
 const CONTINUE_GUARD_MS = 400; // a "click to continue" dialog ignores input for this long
@@ -29,6 +29,7 @@ const SKIP_GUARD_MS = 200; // a timed dialog ignores input for this long, so one
 const FREE_SPIN_GAP_MS = 600; // pause between automatic free spins
 const GEM_SPIN_GAP_MS = 250; // pause between automatic free spins
 const GEM_MESSAGE_MS = 1000; // how long the game waits on a level change message
+const MULT_FLY_MS = 650; // a collected multiplier flying from its symbol to its lock box
 const MODE_SWITCH_MS = 500; // the scene change to another level, during the spin
 
 const el = {
@@ -155,6 +156,7 @@ const emptyLock = () => ({ multiplier: 0, wilds: [] });
 const copyLock = (lock) => ({ multiplier: lock.multiplier, wilds: lock.wilds.slice() });
 // Takes the locks from the server's free spins state (none once the feature is over).
 function syncLocks(fs) {
+  state.lockEpoch = (state.lockEpoch || 0) + 1; // flights still in the air no longer write
   state.silver = fs ? copyLock(fs.silver) : emptyLock();
   state.gold = fs ? copyLock(fs.gold) : emptyLock();
 }
@@ -241,12 +243,52 @@ function renderMode() {
     .join('<span class="fs-sep">›</span>');
 }
 
+// Collected multipliers: each value flies from its symbol to the lock box it goes
+// into, and the box counts it in on arrival. Runs alongside the win animation.
+const flying = { silver: 0, gold: 0 };
+function flyMultipliers(multipliers, kind) {
+  const box = el[`${kind}Box`];
+  const epoch = state.lockEpoch;
+  flying[kind] += multipliers.length;
+  renderBonuses(); // the box shows, even at x0, so the numbers have somewhere to go
+  const stage = el.stage.getBoundingClientRect();
+  const centre = (node) => {
+    const r = node.getBoundingClientRect();
+    return [r.left + r.width / 2 - stage.left, r.top + r.height / 2 - stage.top];
+  };
+  const [toX, toY] = centre(box);
+  multipliers.forEach((m, i) => {
+    const [fromX, fromY] = centre(state.cells[m.reel][m.row]);
+    const fly = document.createElement('div');
+    fly.className = 'mult-fly';
+    fly.dataset.lock = kind;
+    fly.textContent = `x${m.value}`;
+    fly.style.left = `${fromX}px`;
+    fly.style.top = `${fromY}px`;
+    el.stage.appendChild(fly);
+    const move = fly.animate([
+      { transform: 'translate(-50%, -50%) scale(1)', opacity: 1 },
+      { transform: 'translate(-50%, -50%) scale(1.5)', opacity: 1, offset: 0.25 },
+      { transform: `translate(calc(-50% + ${toX - fromX}px), calc(-50% + ${toY - fromY}px)) scale(0.8)`, opacity: 0.9 },
+    ], { duration: MULT_FLY_MS, delay: i * 120, easing: 'ease-in', fill: 'both' });
+    move.onfinish = () => {
+      fly.remove();
+      flying[kind] -= 1;
+      if (epoch === state.lockEpoch) state[kind].multiplier += m.value;
+      renderBonuses();
+      box.classList.remove('bump');
+      void box.offsetWidth; // restart the animation
+      box.classList.add('bump');
+    };
+  });
+}
+
 // The two multiplier boxes and the frozen wilds. A frozen wild is marked on its cell
 // with its lock (silver or gold), and also gets a copy pinned over the reel that shows
 // while the reel spins underneath it.
 function renderBonuses() {
   for (const kind of ['silver', 'gold']) {
-    el[`${kind}Box`].hidden = state[kind].multiplier <= 0;
+    el[`${kind}Box`].hidden = state[kind].multiplier <= 0 && !flying[kind];
     el[`${kind}Value`].textContent = `x${state[kind].multiplier}`;
   }
   const lockOf = new Map();
@@ -870,6 +912,8 @@ async function runFreeSpins() {
       renderBonuses();
       for (const [reel, row] of result.newWilds) popCell(state.cells[reel][row], 'sticky-new');
     }
+
+    if (result.collected && result.multipliers.length) flyMultipliers(result.multipliers, result.collected);
 
     if (result.totalWin > 0 && result.multiplier.applied > 1) {
       // Each line shows its own win counting up to the multiplied amount; the total

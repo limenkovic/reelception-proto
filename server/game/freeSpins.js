@@ -168,6 +168,9 @@ function playFreeSpin(state, rng = engine.defaultRng, tweak = null) {
     newWilds, // wilds that landed on this spin, [reel, row]
     locked: lock ? (level === 2 ? 'silver' : 'gold') : (opened ? 'silver' : null), // the lock the new wilds went into
     opened, // the R that opened the next level and what it carried, or null
+    // Where this spin's multiplier symbols went: 'silver' | 'gold', or null if they were
+    // not collected. Only multipliers that land on level 3 ever reach the gold lock.
+    collected: collected ? (level === 2 ? 'silver' : 'gold') : (opened && opened.multiplier ? 'silver' : null),
     freeSpins: next,
     feature,
   };

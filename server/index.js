@@ -12,7 +12,7 @@ const tuning = require('./tuning');
 // variable CHEATS=1): a spin request may then carry `force`, see forcedGrid below.
 const CHEATS = process.argv.includes('--cheats=1') || process.env.CHEATS === '1';
 
-const API_VERSION = 7; // keep in step with API_VERSION in public/main.js
+const API_VERSION = 8; // keep in step with API_VERSION in public/main.js
 
 const app = express();
 app.use(express.json());
@@ -269,6 +269,7 @@ app.post('/api/spin', (req, res) => {
       newWilds: spin.newWilds,
       locked: spin.locked, // 'silver' | 'gold' | null: the lock the new wilds went into
       opened: spin.opened, // the R that opened the next level, or null
+      collected: spin.collected, // 'silver' | 'gold' | null: the lock this spin's multipliers went into
       bet,
       balance: session.balance,
       wasFreeSpin: true,
