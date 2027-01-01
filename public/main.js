@@ -254,6 +254,10 @@ function renderBonuses() {
   state.cells.forEach((column, reel) => {
     const reelEl = state.reels[reel].el;
     reelEl.querySelectorAll('.sticky-pin').forEach((pin) => pin.remove());
+    // The spare cell above the window never carries a lock.
+    const spare = state.reels[reel].cells[0];
+    spare.classList.remove('sticky');
+    delete spare.dataset.lock;
     column.forEach((cell, row) => {
       const kind = lockOf.get(`${reel},${row}`);
       if (kind && cell.dataset.symbol !== 'WILD') setSymbol(cell, 'WILD');
@@ -409,6 +413,7 @@ function landReel(reel) {
     { duration: REEL_LAND_MS, easing: 'ease-out' },
   );
   state.cells[reel.index] = reel.cells.slice(1);
+  renderBonuses(); // the cells changed rows while spinning: put the locks on the right ones
   if (reel.onLanded) reel.onLanded();
 }
 
@@ -438,6 +443,7 @@ function haltReel(reel) {
   reel.el.classList.remove('spinning');
   placeStrip(reel);
   state.cells[reel.index] = reel.cells.slice(1);
+  renderBonuses();
 }
 
 function clearHighlights() {
@@ -793,14 +799,16 @@ async function playSpin(buy = null) {
     // No anticipation on the spin that buys a feature: it is certain to trigger.
     const need = buy ? 0 : scattersToAdvance();
     const landedScatters = [];
-    const targets = freezeTargets(result);
+    let targets = [];
     for (const reel of state.reels) {
       const column = result.grid[reel.index];
       if (need && landedScatters.length === need - 1 && canShowScatter(reel.index)) {
         await anticipate(reel, landedScatters);
-      } else if (reel.index === state.reels.length - 1 && targets.length) {
+      } else if (reel.index === state.reels.length - 1) {
         // Something to lock is in view, so the reel that can bring the R is held briefly.
-        await anticipate(reel, targets, ANTICIPATION_FREEZE_MS);
+        // Looked up only now: the cells of a reel are known once it has landed.
+        targets = freezeTargets(result);
+        if (targets.length) await anticipate(reel, targets, ANTICIPATION_FREEZE_MS);
       }
       const values = {};
       for (const m of result.multipliers) if (m.reel === reel.index) values[m.row] = m.value;
