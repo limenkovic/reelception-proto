@@ -29,7 +29,7 @@ const reels = (make) => [0, 1, 2, 3, 4].map(make);
 // and hardly on reel 5: two of them land before the last reel often (anticipation),
 // while the third stays rare, about six anticipations for every feature.
 const BASE = { J: 11, Q: 10, K: 9, A: 8, SOLDIER: 7, ARCHITECT: 6, HACKER: 5, BOSS: 4, AGENT: 3 };
-const BASE_WILDS = [3, 4, 4, 3, 2];
+const BASE_WILDS = [4, 4, 4, 5, 3];
 const BASE_SCATTERS = [1, 1, 2, 2, 1];
 const RICH_SCATTERS = [4, 6, 6, 6, 1];
 const baseReel = (i, scatters) => ({ ...BASE, WILD: BASE_WILDS[i], SILVER: scatters });

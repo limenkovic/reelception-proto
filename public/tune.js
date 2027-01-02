@@ -219,6 +219,8 @@ function showStats(stats) {
   $('rtp-fs').textContent = pct(stats.rtp.freeSpins);
   $('fs-every').textContent = stats.freeSpinsEvery ? `${stats.freeSpinsEvery.toFixed(1)} spins` : 'never';
   $('hit').textContent = pct(stats.baseHitRate);
+  $('volatility').textContent = stats.volatility;
+  $('sd').textContent = `${stats.sd.toFixed(1)} x bet`;
   $('sample').textContent = `Simulated on ${stats.sample.baseSpins.toLocaleString('en')} base game spins and ${stats.sample.features.toLocaleString('en')} free spins features, in ${stats.seconds.toFixed(1)} s. Free spins RTP is the average feature (${stats.averageFeature.toFixed(1)} x bet) times how often one starts.`;
   showMatrix();
 }

@@ -40,7 +40,16 @@ process.once('message', (params) => {
   const triggerChance = base.triggers / base.spins;
   const baseRtp = base.average;
   const fsRtp = features.average * triggerChance;
+  // Standard deviation of one paid round (the spin plus the free spins it starts), in
+  // bets. Round win = base win + (feature win, when one starts), so its second moment
+  // is E[base^2] + 2 x chance x E[base] x E[feature] + chance x E[feature^2]; the base
+  // win of a triggering spin is taken as an average one.
+  const second = base.winSq / base.spins + 2 * triggerChance * base.average * features.average + triggerChance * (features.winSq / features.features);
+  const sd = Math.sqrt(Math.max(0, second - (baseRtp + fsRtp) ** 2));
   process.send({
+    sd,
+    // Rough bands in common use for the deviation per spin; there is no official scale.
+    volatility: sd < 5 ? 'Low' : sd < 10 ? 'Medium' : sd < 15 ? 'High' : 'Very high',
     rtp: { total: baseRtp + fsRtp, base: baseRtp, freeSpins: fsRtp },
     freeSpinsEvery: base.triggers ? base.spins / base.triggers : null, // paid spins per trigger
     baseHitRate: base.hits / base.spins,

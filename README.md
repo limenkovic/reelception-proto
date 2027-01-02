@@ -40,7 +40,7 @@ The rules are in `server/game/freeSpins.js`, the numbers in `server/game/config.
 
 `server/game/reelsets.js` holds five sets: `base`, `baseRich` (the base reels with five
 scatters each), `fs1`, `fs2` and `fs3`. Every base spin is an independent draw: with a
-chance of 17.62% it comes from the scatter-rich reels, otherwise from the ordinary ones,
+chance of 18.29% it comes from the scatter-rich reels, otherwise from the ordinary ones,
 which gives free spins once in 100 spins. The sets are generated from symbol
 counts: edit `scripts/build_reelsets.js`, then run `node scripts/build_reelsets.js --write`.
 
