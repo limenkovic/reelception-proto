@@ -288,6 +288,27 @@ function combine(parts) {
       return [count, { hitRate: cell.hits / base.spins, rtp: cell.win / base.spins }];
     }))])),
     averageFeature, // in bets
+    // Free spins by level. `rtp` is the share of the bet: win per feature times how
+    // often a feature starts.
+    freeSpins: {
+      features: nF,
+      // Features that opened the level at least once / more than once, and all openings.
+      visits: Object.fromEntries([2, 3].map((l) => [l, {
+        any: sum((p) => p.features.visits[l].any), many: sum((p) => p.features.visits[l].many), opened: sum((p) => p.features.visits[l].opened),
+      }])),
+      // What the spins played on each level paid.
+      levels: Object.fromEntries([1, 2, 3].map((l) => {
+        const spins = sum((p) => p.features.perLevel[l].spins);
+        const win = sum((p) => p.features.perLevel[l].win);
+        return [l, { spins: spins / nF, hitRate: spins ? sum((p) => p.features.perLevel[l].hits) / spins : 0, win: win / nF, rtp: (win / nF) * triggerChance }];
+      })),
+      // Features by the highest level they reached, with the whole feature win.
+      byTop: Object.fromEntries([1, 2, 3].map((l) => {
+        const count = sum((p) => p.features.byTop[l].features);
+        const win = sum((p) => p.features.byTop[l].win);
+        return [l, { features: count, averageWin: count ? win / count : 0, rtp: (win / nF) * triggerChance }];
+      })),
+    },
   };
 }
 

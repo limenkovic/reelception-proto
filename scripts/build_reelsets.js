@@ -29,7 +29,13 @@ const reels = (make) => [0, 1, 2, 3, 4].map(make);
 // and hardly on reel 5: two of them land before the last reel often (anticipation),
 // while the third stays rare, about six anticipations for every feature.
 const BASE = { J: 11, Q: 10, K: 9, A: 8, SOLDIER: 7, ARCHITECT: 6, HACKER: 5, BOSS: 4, AGENT: 3 };
-const BASE_WILDS = [4, 4, 4, 5, 3];
+// Reels 4 and 5 carry extra high paying symbols, which brings their four and five of a
+// kind closer to the three of a kind.
+const BASE_LATE = {
+  3: { SOLDIER: 1, ARCHITECT: 1, HACKER: 1, BOSS: 1, AGENT: 1 },
+  4: { SOLDIER: 2, ARCHITECT: 2, HACKER: 2, BOSS: 1, AGENT: 1 },
+};
+const BASE_WILDS = [4, 5, 5, 7, 6];
 const BASE_SCATTERS = [1, 1, 2, 2, 1];
 const RICH_SCATTERS = [4, 6, 6, 6, 1];
 // Stacked base reels: the same symbols in stacks of three, so a reel often shows one
@@ -38,7 +44,11 @@ const RICH_SCATTERS = [4, 6, 6, 6, 1];
 const STACKED = { J: 9, Q: 9, K: 6, A: 6, SOLDIER: 6, ARCHITECT: 6, HACKER: 3, BOSS: 3, AGENT: 3 };
 const STACKED_WILDS = [6, 6, 6, 3, 3];
 const STACK = { baseStacked: 3 };
-const baseReel = (i, scatters) => ({ ...BASE, WILD: BASE_WILDS[i], SILVER: scatters });
+const baseReel = (i, scatters) => {
+  const counts = { ...BASE };
+  for (const [symbol, extra] of Object.entries(BASE_LATE[i] || {})) counts[symbol] += extra;
+  return { ...counts, WILD: BASE_WILDS[i], SILVER: scatters };
+};
 
 // Free spins: the first three reels are packed with J and Q, so small wins come up
 // often; reels 4 and 5 are an even mix, so longer wins stay rare. Every level carries

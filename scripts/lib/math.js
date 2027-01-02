@@ -231,12 +231,16 @@ function simulateFeatures(features, seed = 1) {
   // Features by the highest level they reached: how many, their win, how many paid under 5 bets.
   out.byTop = {};
   for (const l of levels) out.byTop[l] = { features: 0, win: 0, small: 0 };
+  // Features that opened level 2 / level 3 at least once (any) and more than once
+  // (many), and how often the level was opened in all (opened).
+  out.visits = { 2: { any: 0, many: 0, opened: 0 }, 3: { any: 0, many: 0, opened: 0 } };
   const wins = new Float32Array(features);
   for (let i = 0; i < features; i++) {
     let state = freeSpins.afterBaseSpin(pickSize(), bet, 0).freeSpins;
     let top = 1;
     let win = 0;
     let spins = 0;
+    const opened = { 2: 0, 3: 0 };
     while (state) {
       const spin = freeSpins.playFreeSpin(state, rng);
       const lv = out.perLevel[spin.level];
@@ -246,6 +250,7 @@ function simulateFeatures(features, seed = 1) {
       lv.cash += spin.multipliers.length;
       lv.wildsLanded += spin.newWilds.length;
       if (spin.totalWin > 0) lv.hits++;
+      if (spin.opened) opened[spin.opened.level]++;
       win += spin.totalWin / bet;
       spins++;
       if (spin.feature && spin.feature.capped) out.capped++;
@@ -262,6 +267,11 @@ function simulateFeatures(features, seed = 1) {
     out.winP4 += win ** 4; // for the spread of the deviation
     if (win > out.biggest) out.biggest = win;
     for (let l = 1; l <= top; l++) out.reached[l]++;
+    for (const l of [2, 3]) {
+      out.visits[l].opened += opened[l];
+      if (opened[l] >= 1) out.visits[l].any++;
+      if (opened[l] >= 2) out.visits[l].many++;
+    }
     out.byTop[top].features++;
     out.byTop[top].win += win;
     if (win < 5) out.byTop[top].small++;

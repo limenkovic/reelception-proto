@@ -86,6 +86,10 @@ button.stat-tab.current { color: var(--text); border-bottom-color: var(--accent)
 .chunk-pick { margin-left: auto; margin-right: 14px; white-space: nowrap; }
 .chunk-pick[hidden] { display: none; }
 .scale[hidden] { display: none; }
+.sub-tabs[hidden] { display: none; }
+.sub-tabs { margin-top: -4px; }
+.sub-tabs button { font-size: 12px; padding: 5px 12px; }
+.matrix tr.section td { color: var(--dim); font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; padding-top: 12px; }
 #wins-pick { margin-left: auto; margin-right: 14px; white-space: nowrap; }
 .chunk-pick input { width: 84px; text-align: right; padding: 4px 8px; }
 .chunk-pick input.bad, input.bad { border-color: var(--bad); }

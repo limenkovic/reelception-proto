@@ -93,8 +93,8 @@ const MAX_WIN = 20000;
 //   baseStacked  symbols in stacks of `stack` (a full reel of one symbol), for wins on
 //                many lines at once
 const BASE_REELS = [
-  { id: 'base', name: 'Base reels', weight: 63.83 },
-  { id: 'baseRich', name: 'Scatter-rich reels', weight: 17.73 },
+  { id: 'base', name: 'Base reels', weight: 61.35 },
+  { id: 'baseRich', name: 'Scatter-rich reels', weight: 20.21 },
   { id: 'baseStacked', name: 'Stacked reels', weight: 18.44, stack: 3 },
 ];
 
@@ -124,7 +124,7 @@ const FREE_SPINS = {
   // Spins on level 1 for this many scatters in the base game.
   awards: { 3: 9, 4: 12, 5: 15 },
   // Spins a level starts with when its R lands on the level below.
-  levelSpins: { 2: 3, 3: 1 },
+  levelSpins: { 2: 4, 3: 1 },
   // The R on reel 5 that opens the next level, by the level it lands on.
   opens: { 1: 'DIAMOND', 2: 'EMERALD' },
 };

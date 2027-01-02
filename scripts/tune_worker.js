@@ -14,7 +14,7 @@ process.once('message', ({ params, baseSpins, features, seed }) => {
   const feature = math.simulateFeatures(features, seed);
   process.send({
     base, // everything simulateBase counts
-    features: { features: feature.features, win: feature.win, winSq: feature.winSq, winP4: feature.winP4 },
+    features: { features: feature.features, win: feature.win, winSq: feature.winSq, winP4: feature.winP4, perLevel: feature.perLevel, byTop: feature.byTop, visits: feature.visits },
     chance: math.triggerGaps().chance, // exact trigger chance per spin
   });
 });

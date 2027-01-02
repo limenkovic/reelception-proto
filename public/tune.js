@@ -19,6 +19,7 @@ const state = {
   chunk: 200, // scatter chart: base spins per chunk
   machine: null, // { cores, defaultCores, sizes, defaultSize } of the server
   sim: { cores: 1, baseSpins: 1e6 }, // how the simulation runs, see the settings dialog
+  fsView: 'levels', // free spins tab: levels | rtp
   winsView: 'size', // cumulative tab: winning spins by win size or by winning lines (size | lines)
   inputs: {}, // symbol -> { count -> input }
   // Base reel sets as edited: [{ id, name, weight, seed, counts: [{ symbol: n } per reel] }].
@@ -234,7 +235,7 @@ function showStats(stats) {
   tip('hit', range(stats.ci.baseHitRate, pct));
   const sdRange = range(stats.ci.sd, (x) => `${x.toFixed(1)} x bet`);
   tip('sd', `${sdRange} (approximate). Standard deviation of one paid round (the spin plus any free spins it starts), in bets.`);
-  tip('volatility', `SD ${sdRange.slice(4)}. Bands by the standard deviation per spin: low under 5, medium 5 to 10, high 10 to 15, very high above 15. Rough bands in common use; there is no official scale.`);
+  tip('volatility', `SD, ${sdRange}. Bands by the standard deviation per spin: low under 5, medium 5 to 10, high 10 to 15, very high above 15. Rough bands in common use; there is no official scale.`);
   $('sample').textContent = `Simulated on ${stats.sample.baseSpins.toLocaleString('en')} base game spins and ${stats.sample.features.toLocaleString('en')} free spins features, on ${stats.sample.cores} ${stats.sample.cores === 1 ? 'core' : 'cores'} in ${stats.seconds.toFixed(1)} s. Free spins RTP is the average feature (${stats.averageFeature.toFixed(1)} x bet) times how often one starts.`;
   showMatrix();
 }
@@ -245,6 +246,8 @@ function showMatrix() {
   for (const button of document.querySelectorAll('[data-scale]')) button.classList.toggle('current', button.dataset.scale === state.scale);
   for (const button of document.querySelectorAll('.wins-btn')) button.classList.toggle('current', button.dataset.wins === state.winsView);
   $('wins-pick').hidden = state.view !== 'wins';
+  for (const tab of document.querySelectorAll('.fs-tab')) tab.classList.toggle('current', tab.dataset.fs === state.fsView);
+  $('fs-tabs').hidden = state.view !== 'fs';
   const head = (...titles) => $('matrix-head').replaceChildren(...titles.map((title, i) => {
     const th = document.createElement('th');
     if (i) th.className = 'num';
@@ -257,9 +260,57 @@ function showMatrix() {
     return tr;
   };
   const stats = state.stats;
-  $('legend').hidden = state.view === 'wins' || state.view === 'scatter';
+  $('legend').hidden = state.view === 'wins' || state.view === 'scatter' || state.view === 'fs';
   $('legend-scatter').hidden = state.view !== 'scatter';
   $('chunk-pick').hidden = state.view !== 'scatter';
+
+  if (state.view === 'fs' && state.fsView === 'levels') {
+    // How many features open the upper levels.
+    $('matrix-hint').textContent = 'Free spins: how many features open level 2 and level 3, once or more than once. A level is opened again when play has dropped back and the R lands again.';
+    $('chart-axis').textContent = 'Features, by how often they opened the level';
+    head('Features that', 'Features', 'Share of features', '1 in x features', '1 in x base spins');
+    if (!stats) return;
+    const fs = stats.freeSpins;
+    const perSpin = stats.sample.baseSpins / stats.baseScatter.features; // base spins per feature
+    const line = (label, n) => row(label, n.toLocaleString('en'), pct(n / fs.features), oneIn(n / fs.features), oneIn(n / fs.features / perSpin));
+    $('matrix').replaceChildren(
+      line('reach level 2 at least once', fs.visits[2].any),
+      line('reach level 2 more than once', fs.visits[2].many),
+      line('reach level 3 at least once', fs.visits[3].any),
+      line('reach level 3 more than once', fs.visits[3].many),
+      row('Level 2 openings per feature', (fs.visits[2].opened / fs.features).toFixed(2), '', '', ''),
+      row('Level 3 openings per feature', (fs.visits[3].opened / fs.features).toFixed(2), '', '', ''),
+    );
+    const bar = (label, n) => ({ label, bars: [{ className: 's3', value: n, title: `${label}: ${n.toLocaleString('en')} features, ${pct(n / fs.features)}` }] });
+    drawChart([bar('All features', fs.features), bar('Level 2, 1+', fs.visits[2].any), bar('Level 2, 2+', fs.visits[2].many), bar('Level 3, 1+', fs.visits[3].any), bar('Level 3, 2+', fs.visits[3].many)]);
+    return;
+  }
+
+  if (state.view === 'fs') {
+    // Where the free spins RTP comes from.
+    $('matrix-hint').textContent = 'Free spins RTP, split two ways: by the level the spins were played on, and by the highest level the feature reached (the whole feature win). Each split adds up to the free spins RTP.';
+    $('chart-axis').textContent = 'RTP, % of the bet';
+    head('', 'Per feature', 'Average win', 'RTP', 'Share of free spins RTP');
+    if (!stats) return;
+    const fs = stats.freeSpins;
+    const total = stats.rtp.freeSpins;
+    const share = (x) => (total ? pct(x / total, 1) : '–');
+    const win = (x) => `${x.toFixed(1)} x bet`;
+    const title = (text) => { const tr = row(text, '', '', '', ''); tr.className = 'section'; return tr; };
+    const levels = [1, 2, 3];
+    $('matrix').replaceChildren(
+      title('Spins played on'),
+      ...levels.map((l) => row(`Level ${l}`, `${fs.levels[l].spins.toFixed(2)} spins`, win(fs.levels[l].win), pct(fs.levels[l].rtp), share(fs.levels[l].rtp))),
+      title('Features whose highest level was'),
+      ...levels.map((l) => row(`Level ${l}`, `${pct(fs.byTop[l].features / fs.features, 1)} of features`, win(fs.byTop[l].averageWin), pct(fs.byTop[l].rtp), share(fs.byTop[l].rtp))),
+      row('Free spins in all', '', win(stats.averageFeature), pct(total), ''),
+    );
+    drawChart([
+      ...levels.map((l) => ({ label: `On level ${l}`, bars: [{ className: 's3', value: 100 * fs.levels[l].rtp, title: `Spins on level ${l}: ${pct(fs.levels[l].rtp)}` }] })),
+      ...levels.map((l) => ({ label: `Top level ${l}`, bars: [{ className: 's5', value: 100 * fs.byTop[l].rtp, title: `Features that reached level ${l} at most: ${pct(fs.byTop[l].rtp)}` }] })),
+    ]);
+    return;
+  }
 
   if (state.view === 'scatter') {
     $('matrix-hint').textContent = 'Base game scatters. An anticipation is a spin where two scatters have landed before the last reel, so the remaining reels are held back. The chart splits the base game into chunks of spins and counts the free spins wins in each.';
@@ -476,7 +527,7 @@ function setupSettings(machine) {
   $('sim-size').replaceChildren(...machine.sizes.map((size) => new Option(`${size / 1e6}M`, size)));
   $('sim-size').value = state.sim.baseSpins;
   const note = () => {
-    $('sim-note').textContent = `This machine has ${machine.cores} cores; the default is half of them. Free spins are simulated on a tenth of the sample: ${(state.sim.baseSpins / 10).toLocaleString('en')} features. The settings apply from the next Apply.`;
+    $('sim-note').textContent = `This machine has ${machine.cores} cores; the default is half of them. Free spins are simulated on a tenth of the sample: ${(state.sim.baseSpins / 10).toLocaleString('en')} features. Changing the sample size runs the simulation again when you press Done; the number of cores applies from the next run.`;
   };
   const read = () => {
     const cores = Number($('sim-cores').value);
@@ -488,8 +539,11 @@ function setupSettings(machine) {
   };
   $('sim-cores').addEventListener('input', read);
   $('sim-size').addEventListener('change', read);
-  $('gear').addEventListener('click', () => $('settings').showModal());
+  // A changed sample size runs the simulation again when the dialog closes (Done, or Esc).
+  let sizeWhenOpened = state.sim.baseSpins;
+  $('gear').addEventListener('click', () => { sizeWhenOpened = state.sim.baseSpins; $('settings').showModal(); });
   $('settings-close').addEventListener('click', () => $('settings').close());
+  $('settings').addEventListener('close', () => { if (state.sim.baseSpins !== sizeWhenOpened && !$('apply').disabled) apply(); });
   note();
 }
 
@@ -545,6 +599,9 @@ async function init() {
   }
   for (const button of document.querySelectorAll('[data-scale]')) {
     button.addEventListener('click', () => { state.scale = button.dataset.scale; showMatrix(); });
+  }
+  for (const tab of document.querySelectorAll('.fs-tab')) {
+    tab.addEventListener('click', () => { state.fsView = tab.dataset.fs; showMatrix(); });
   }
   for (const button of document.querySelectorAll('.wins-btn')) {
     button.addEventListener('click', () => { state.winsView = button.dataset.wins; showMatrix(); });

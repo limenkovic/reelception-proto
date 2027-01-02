@@ -72,8 +72,10 @@ test('level 2: wilds freeze, the multiplier persists and grows on winning spins 
   assert.equal(hit.freeSpins.silver.multiplier, hit.multiplier.fromSymbols);
   assert.equal(hit.grid[3][1], 'WILD'); // frozen wilds are on the board
   state = hit.freeSpins;
-  const next = spin(state, {}, true);
+  let next = spin(state, {}, true);
   assert.equal(next.multiplier.applied, state.silver.multiplier);
+  // Play out whatever level 2 has left.
+  while (!next.feature) next = spin(next.freeSpins, {}, true);
   // Level 2 is over: the silver lock goes.
   assert.equal(next.feature.type, 'levelDown');
   assert.deepEqual(next.freeSpins.silver, { multiplier: 0, wilds: [] });

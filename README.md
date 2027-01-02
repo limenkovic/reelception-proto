@@ -13,7 +13,7 @@ spin counter. They stack: moving up pauses the level below, and when the upper l
 spins run out play drops back to the spins that were left.
 
 - **Level 1**: wilds and multipliers work for the spin they land on.
-- **Level 2** (3 spins): every wild that lands is frozen in place and the multiplier
+- **Level 2** (4 spins): every wild that lands is frozen in place and the multiplier
   persists, for as long as level 2 is open, including any level 3 played from it. Frozen
   wilds carry a silver chain and padlock; the collected multiplier shows in the silver
   box left of the reels.
@@ -42,8 +42,8 @@ The rules are in `server/game/freeSpins.js`, the numbers in `server/game/config.
 `fs2` and `fs3`. Every base spin is an independent draw from one of the three base sets,
 picked by weight (`BASE_REELS` in `server/game/config.js`):
 
-- `base` (63.83%): the ordinary reels, with few scatters.
-- `baseRich` (17.73%): more scatters on reels 1 to 4; brings most of the features and
+- `base` (61.35%): the ordinary reels, with few scatters.
+- `baseRich` (20.21%): more scatters on reels 1 to 4; brings most of the features and
   the anticipations. The weight is set so that free spins start once in 100 spins.
 - `baseStacked` (18.44%): symbols and wilds in stacks of three, for wins on many lines
   at once. It wins less often but returns more, about 5% of the base game RTP.
