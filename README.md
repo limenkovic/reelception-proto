@@ -38,9 +38,18 @@ The rules are in `server/game/freeSpins.js`, the numbers in `server/game/config.
 
 ## Reel sets
 
-`server/game/reelsets.js` holds six sets: `base`, `baseRich`, `baseStacked`, `fs1`,
-`fs2` and `fs3`. Every base spin is an independent draw from one of the three base sets,
-picked by weight (`BASE_REELS` in `server/game/config.js`):
+`server/game/reelsets.js` holds six sets: three for the base game (`base`, `baseRich`,
+`baseStacked`) and three for the free spins (`fsBase`, `fsRich`, `fsStacked`).
+
+Free spins: every free spin is an independent draw from one of the free spins sets,
+picked by its weight on the level being played (`FS_REELS` in `server/game/config.js`;
+now 80 / 0 / 20 on every level). They are copies of the base sets with multiplier
+symbols added (about one per spin) and no scatters. The R that opens the next level is
+not on the strips: it lands on reel 5 with a set chance per spin (`FREE_SPINS.openChance`,
+now 3.6% on levels 1 and 2), clear of frozen wilds.
+
+Base game: every spin is an independent draw from one of the three base sets, picked by
+weight (`BASE_REELS` in `server/game/config.js`):
 
 - `base` (61.35%): the ordinary reels, with few scatters.
 - `baseRich` (20.21%): more scatters on reels 1 to 4; brings most of the features and
@@ -185,7 +194,7 @@ Keys then set up the next spin (including the next automatic free spin) and can 
 ```
 server/index.js         HTTP API and static file hosting
 server/game/config.js   symbols, paytable, paylines, bets, free spins rules
-server/game/reelsets.js reel strips: base, baseRich, fs1, fs2 and fs3
+server/game/reelsets.js reel strips: three base game sets, three free spins sets
 server/game/engine.js   spin and win evaluation
 server/game/freeSpins.js free spins rules (levels, counters, silver and gold locks)
 server/tuning.js        tuning screen backend

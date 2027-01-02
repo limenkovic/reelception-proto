@@ -33,6 +33,7 @@
         <button class="tab current" type="button" data-tab="paytable">Paytable</button>
         <button class="tab" type="button" data-tab="reels">Base reels</button>
         <button class="tab" type="button" data-tab="mechanics">Free spins</button>
+        <button class="tab" type="button" data-tab="fsreels">FS reels</button>
       </div>
 
       <div class="tab-body" id="tab-paytable">
@@ -58,19 +59,52 @@
       </div>
 
       <div class="tab-body" id="tab-mechanics" hidden>
-        <p class="hint">Free spins awarded. Level 1 starts from 3, 4 or 5 scatters in the base game; levels 2 and 3 start when their R lands on reel 5 of the level below.</p>
-        <div class="fields">
-          <label>3 scatters <input type="number" min="1" max="50" data-key="base.3"></label>
-          <label>4 scatters <input type="number" min="1" max="50" data-key="base.4"></label>
-          <label>5 scatters <input type="number" min="1" max="50" data-key="base.5"></label>
-          <label>Level 2 starts with <input type="number" min="1" max="50" data-key="level2"></label>
-          <label>Level 3 starts with <input type="number" min="1" max="50" data-key="level3"></label>
+        <div class="tabs sub-tabs">
+          <button class="mech-tab current" type="button" data-mech="awards">Awards</button>
+          <button class="mech-tab" type="button" data-mech="multipliers">Multipliers</button>
         </div>
+        <div id="mech-awards">
+          <p class="hint">Free spins awarded. Level 1 starts from 3, 4 or 5 scatters in the base game; levels 2 and 3 start when their R lands on reel 5 of the level below.</p>
+          <div class="fields">
+            <label>3 scatters <input type="number" min="1" max="50" data-key="base.3"></label>
+            <label>4 scatters <input type="number" min="1" max="50" data-key="base.4"></label>
+            <label>5 scatters <input type="number" min="1" max="50" data-key="base.5"></label>
+            <label>Level 2 starts with <input type="number" min="1" max="50" data-key="level2"></label>
+            <label>Level 3 starts with <input type="number" min="1" max="50" data-key="level3"></label>
+          </div>
+          <p class="hint opens-hint">The R that opens the next level: the chance, per spin, that it lands on reel 5. It is not on the reel strips. It opens the level only when the spin also shows a multiplier or a new wild.</p>
+          <div class="fields">
+            <label>R lands on a level 1 spin, % <input type="number" min="0" max="100" step="any" data-open="1"></label>
+            <label>R lands on a level 2 spin, % <input type="number" min="0" max="100" step="any" data-open="2"></label>
+          </div>
+        </div>
+        <div id="mech-multipliers" hidden>
+          <p class="hint">Multiplier values: the weight of each value when a multiplier symbol lands on that level. 0 means the value does not come up there; the share of the level's draws is shown beside the weight.</p>
+          <table class="paytable mult-table">
+            <thead><tr><th>Value</th><th class="num">Level 1</th><th class="num">Level 2</th><th class="num">Level 3</th></tr></thead>
+            <tbody id="mult-rows"></tbody>
+            <tfoot><tr id="mult-average"></tr></tfoot>
+          </table>
+        </div>
+      </div>
+
+      <div class="tab-body" id="tab-fsreels" hidden>
+        <p class="hint">Every free spin is drawn from one of these reel sets, with a chance in proportion to its weight on the level being played (the share is shown beside the weight). Click a set to edit its symbols. The R that opens the next level is not on these reels: its chance is set under Free spins, Awards.</p>
+        <table class="paytable reelsets mult-table">
+          <thead><tr><th>Reel set</th><th class="num">Level 1</th><th class="num">Level 2</th><th class="num">Level 3</th></tr></thead>
+          <tbody id="fs-reelsets"></tbody>
+        </table>
+        <h3 id="fs-reel-title"></h3>
+        <table class="paytable counts">
+          <thead><tr><th>Symbol</th><th class="num">Reel 1</th><th class="num">Reel 2</th><th class="num">Reel 3</th><th class="num">Reel 4</th><th class="num">Reel 5</th></tr></thead>
+          <tbody id="fs-reel-counts"></tbody>
+          <tfoot><tr id="fs-reel-lengths"></tr><tr id="fs-reel-cash"></tr></tfoot>
+        </table>
       </div>
 
       <div class="actions">
         <button id="apply" type="button" class="primary">Apply</button>
-        <button id="shuffle" type="button" title="Shuffles the symbols on every base reel strip and runs the simulation">Shuffle</button>
+        <button id="shuffle" type="button" title="Shuffles the symbols on every reel strip, base game and free spins, and runs the simulation">Shuffle</button>
         <button id="revert" type="button">Reset to live</button>
         <button id="push" type="button">Push to server</button>
       </div>
@@ -105,6 +139,7 @@
       <div class="tabs sub-tabs" id="fs-tabs" hidden>
         <button class="fs-tab current" type="button" data-fs="levels">Feature hit frequency</button>
         <button class="fs-tab" type="button" data-fs="rtp">RTP distribution</button>
+        <button class="fs-tab" type="button" data-fs="wins">Win distribution</button>
       </div>
       <p class="hint" id="matrix-hint"></p>
       <table class="paytable matrix">

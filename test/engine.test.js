@@ -90,19 +90,19 @@ test('scatters pay nothing on a line and wilds do not stand in for them', () => 
   assert.equal(evaluateLine(['SILVER', 'WILD', 'WILD', 'J', 'J']).multiplier, 0);
 });
 
-test('there is a reel set of five reels for each of the four modes, plus the scatter-rich base set', () => {
-  assert.deepEqual(Object.keys(config.REEL_SETS).sort(), [...config.MODES, 'baseRich', 'baseStacked'].sort());
+test('there are three base game and three free spins reel sets of five reels', () => {
+  assert.deepEqual(Object.keys(config.REEL_SETS).sort(), [...config.BASE_REELS, ...config.FS_REELS].map((set) => set.id).sort());
   for (const mode of Object.keys(config.REEL_SETS)) {
     assert.equal(config.REEL_SETS[mode].length, config.REELS, mode);
     for (const strip of config.REEL_SETS[mode]) assert.ok(strip.length >= config.ROWS, mode);
   }
   assert.equal(config.stripsFor(0), config.REEL_SETS.base);
-  assert.equal(config.stripsFor(2), config.REEL_SETS.fs2);
+  assert.equal(config.stripsFor(2), config.REEL_SETS.fsBase);
 });
 
 test('the reel sets are separate copies, so tuning one mode cannot change another', () => {
-  for (const a of config.MODES) {
-    for (const b of config.MODES) {
+  for (const a of Object.keys(config.REEL_SETS)) {
+    for (const b of Object.keys(config.REEL_SETS)) {
       if (a === b) continue;
       config.REEL_SETS[a].forEach((strip, reel) => {
         assert.notEqual(strip, config.REEL_SETS[b][reel], `${a} and ${b} share reel ${reel + 1}`);
@@ -112,7 +112,7 @@ test('the reel sets are separate copies, so tuning one mode cannot change anothe
 });
 
 test('reel sets only use known symbols', () => {
-  for (const mode of config.MODES) {
+  for (const mode of Object.keys(config.REEL_SETS)) {
     for (const symbol of new Set(config.REEL_SETS[mode].flat())) {
       assert.ok(config.SYMBOLS[symbol], `${mode}: unknown symbol ${symbol}`);
     }
@@ -136,10 +136,14 @@ test('every bet splits into a whole number of cents per line', () => {
   }
 });
 
-test('the R that opens a level sits on reel 5 of the level below only', () => {
-  const where = (symbol) => Object.keys(config.REEL_SETS).flatMap((mode) =>
-    config.REEL_SETS[mode].map((strip, reel) => (strip.includes(symbol) ? `${mode}:${reel + 1}` : null)).filter(Boolean));
-  assert.deepEqual(where('DIAMOND'), ['fs1:5']);
-  assert.deepEqual(where('EMERALD'), ['fs2:5']);
-  assert.deepEqual(where('SILVER').filter((at) => at.startsWith('fs')), []);
+test('scatters are on the base game reels only, and only the base game scatter', () => {
+  for (const set of config.FS_REELS) assert.ok(!config.REEL_SETS[set.id].flat().some((s) => config.SCATTERS.includes(s)), set.id);
+  for (const set of config.BASE_REELS) assert.ok(!config.REEL_SETS[set.id].flat().some((s) => s === 'DIAMOND' || s === 'EMERALD'), set.id);
+});
+
+test('a free spin shows about one multiplier symbol on average', () => {
+  for (const set of config.FS_REELS) {
+    const perSpin = config.REEL_SETS[set.id].reduce((sum, strip) => sum + (3 * strip.filter((s) => s === config.MULTIPLIER).length) / strip.length, 0);
+    assert.ok(perSpin > 0.9 && perSpin < 1.1, `${set.id}: ${perSpin}`);
+  }
 });

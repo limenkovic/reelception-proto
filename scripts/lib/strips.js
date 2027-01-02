@@ -49,7 +49,11 @@ function buildStrip(counts, seed, stack = 1) {
     const spacing = Math.floor(strip.length / count);
     if (spacing < 2) throw new Error(`Too many ${symbol} for a strip of ${strip.length}`);
     const offset = rng(spacing);
-    for (let i = count - 1; i >= 0; i--) strip.splice(offset + i * spacing, 0, symbol);
+    for (let i = count - 1; i >= 0; i--) strip.splice(snap(offset + i * spacing), 0, symbol);
+    // Later inserts must still land between runs.
+    const moved = [...edges].map((edge) => edge + [...Array(count).keys()].filter((i) => snap(offset + i * spacing) <= edge).length);
+    edges.clear();
+    for (const edge of moved) edges.add(edge);
   }
   const gems = GEMS.flatMap((symbol) => new Array(counts[symbol] || 0).fill(symbol));
   if (gems.length) {

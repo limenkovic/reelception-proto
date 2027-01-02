@@ -70,6 +70,7 @@ const el = {
 
 const state = {
   auto: false, // autoplay is on
+  autoBuy: null, // the buy bonus option autoplay buys on every round, or null for ordinary spins
   turbo: localStorage.getItem(TURBO_KEY) === '1', // every spin lands as if fast-stopped; anticipation stays
   autoCount: 0, // spins autoplay has started since it was switched on or free spins last started
   autoRunning: false,
@@ -328,6 +329,15 @@ function renderHud() {
   el.autoCount.hidden = !state.auto;
   el.autoCount.textContent = state.autoCount;
   el.buy.disabled = locked || !state.config.buyBonus;
+  // Auto buy buttons: the running one stops it; the others wait until it has stopped.
+  for (const button of document.querySelectorAll('.auto-buy')) {
+    const option = (state.config.buyBonus || []).find((o) => String(o.id) === button.dataset.buy);
+    const running = Boolean(state.auto && state.autoBuy && option && state.autoBuy.id === option.id);
+    button.hidden = !option;
+    button.disabled = !option || (!running && locked);
+    button.setAttribute('aria-pressed', String(running));
+    button.textContent = running ? `Stop buy ${button.dataset.buy}` : `Auto buy ${button.dataset.buy}`;
+  }
   el.betDown.disabled = locked || state.betIndex === 0;
   el.betUp.disabled = locked || state.betIndex === state.config.bets.length - 1;
   // While the reels turn the spin button is the fast stop button.
@@ -1148,9 +1158,11 @@ async function recover(err) {
 }
 
 // Autoplay: spins until the button is pressed again. It also stops when the balance
-// no longer covers the bet or a spin fails.
-function toggleAutoplay() {
+// no longer covers the bet or a spin fails. With `buy` (a buy bonus option) every
+// round buys that bonus instead of spinning.
+function toggleAutoplay(buy = null) {
   state.auto = !state.auto;
+  state.autoBuy = state.auto ? buy : null;
   if (state.auto) state.autoCount = 0;
   renderHud();
   if (state.auto && !state.autoRunning) runAutoplay();
@@ -1165,17 +1177,19 @@ async function runAutoplay() {
         await sleep(100);
         continue;
       }
-      if (state.balance < currentBet()) {
+      const buy = state.autoBuy;
+      if (state.balance < (buy ? buy.price : 1) * currentBet()) {
         setMessage('Autoplay stopped: balance too low');
         break;
       }
       state.autoCount += 1;
       renderHud();
-      if (!(await spin(true))) break;
+      if (!(await spin(true, buy))) break;
       if (state.auto) await sleep(AUTO_GAP_MS);
     }
   } finally {
     state.auto = false;
+    state.autoBuy = null;
     state.autoRunning = false;
     renderHud();
   }
@@ -1228,7 +1242,14 @@ async function init() {
   }
 
   el.spin.addEventListener('click', () => (fastStop ? requestFastStop() : spin()));
-  el.auto.addEventListener('click', toggleAutoplay);
+  el.auto.addEventListener('click', () => toggleAutoplay());
+  for (const button of document.querySelectorAll('.auto-buy')) {
+    button.addEventListener('click', () => {
+      const option = (state.config.buyBonus || []).find((o) => String(o.id) === button.dataset.buy);
+      if (state.auto) toggleAutoplay(); // stop
+      else if (option && !state.busy && !state.freeSpins) toggleAutoplay(option);
+    });
+  }
   el.turbo.addEventListener('click', () => {
     state.turbo = !state.turbo;
     localStorage.setItem(TURBO_KEY, state.turbo ? '1' : '0');

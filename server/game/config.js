@@ -127,17 +127,21 @@ const FREE_SPINS = {
   levelSpins: { 2: 4, 3: 1 },
   // The R on reel 5 that opens the next level, by the level it lands on.
   opens: { 1: 'DIAMOND', 2: 'EMERALD' },
+  // The chance that this R lands on a spin of that level. It is not on the reel
+  // strips: it is put on reel 5 after the reels stop, on a row without a frozen wild.
+  openChance: { 1: 0.036, 2: 0.036 },
 };
 
 // Buy bonus: pay `price` bets for a spin that lands exactly `scatters` scatters and so
 // starts free spins with the spins that number gives. Prices are placeholders.
 const BUY_BONUS = [
-  { id: 1, scatters: 3, price: 100 },
+  { id: 1, scatters: 3, price: 55 },
   { id: 2, scatters: 4, price: 150 },
   { id: 3, scatters: 5, price: 200 },
 ];
 
-// Reel strips live in reelsets.js, one set per game mode.
+// Game modes: the base game and the three free spins levels (backgrounds, music, and
+// which reels can show a scatter).
 const MODES = ['base', 'fs1', 'fs2', 'fs3'];
 
 // Mode name for a free spins level; level 0 or undefined = base game.
@@ -145,8 +149,36 @@ function modeFor(level) {
   return level ? `fs${level}` : 'base';
 }
 
+// Free spins reel sets. Every free spin is an independent draw from one of these sets,
+// picked with a chance in proportion to its weight on the level being played. They are
+// copies of the base game sets with multiplier symbols added and no scatters. The R
+// that opens the next level is not on the strips (FREE_SPINS.openChance).
+const FS_REELS = [
+  { id: 'fsBase', name: 'Base reels', weights: { 1: 80, 2: 80, 3: 80 } },
+  { id: 'fsRich', name: 'Scatter-rich reels', weights: { 1: 0, 2: 0, 3: 0 } },
+  { id: 'fsStacked', name: 'Stacked reels', weights: { 1: 20, 2: 20, 3: 20 }, stack: 3 },
+];
+
+// The free spins reel sets of a level with the chance of each: [{ id, name, strips, chance }].
+function fsReels(level) {
+  const total = FS_REELS.reduce((sum, set) => sum + set.weights[level], 0);
+  return FS_REELS.map((set) => ({ id: set.id, name: set.name, strips: REEL_SETS[set.id], chance: set.weights[level] / total }));
+}
+
+// Draws the reel set for a free spin on `level`. `random` returns a number from 0 up to 1.
+function drawFsReels(level, random = Math.random) {
+  const sets = fsReels(level);
+  let pick = random();
+  for (const set of sets) {
+    if (pick < set.chance) return set;
+    pick -= set.chance;
+  }
+  return sets.find((set) => set.chance > 0) || sets[0];
+}
+
+// Strips of a mode: the base reels, or the first free spins set.
 function stripsFor(level) {
-  return REEL_SETS[modeFor(level)];
+  return level ? REEL_SETS[FS_REELS[0].id] : REEL_SETS.base;
 }
 
 // Base game strips, kept under this name for the code that only deals with the base game.
@@ -177,4 +209,7 @@ module.exports = {
   REEL_STRIPS,
   modeFor,
   stripsFor,
+  FS_REELS,
+  fsReels,
+  drawFsReels,
 };

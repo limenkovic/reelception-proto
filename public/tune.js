@@ -26,6 +26,9 @@ const state = {
   // seed null = the strips the game has now.
   reels: [],
   reel: 0, // index of the reel set whose counts are shown
+  fsReels: [], // free spins reel sets: [{ id, name, weights: { 1, 2, 3 }, seed, counts }]
+  fsReel: 0, // the one whose counts are on screen
+  fsSymbols: {},
 };
 
 async function api(path, body) {
@@ -68,7 +71,68 @@ function readParams() {
     }
   }
   if (!state.reels.some((set) => set.weight > 0)) return null;
-  return { paytable, spins, baseReels: copy(state.reels) };
+  const multipliers = {};
+  for (const input of multInputs()) {
+    const weight = Number(input.value);
+    if (input.value.trim() === '' || !whole(weight)) return null;
+    (multipliers[input.dataset.level] = multipliers[input.dataset.level] || {})[input.dataset.value] = weight;
+  }
+  if (Object.values(multipliers).some((row) => !Object.values(row).some((w) => w > 0))) return null;
+  for (const set of state.fsReels) {
+    if (!Object.values(set.weights).every((w) => w >= 0)) return null;
+    for (const reel of set.counts) {
+      if (!Object.values(reel).every((n) => whole(n))) return null;
+    }
+  }
+  if (LEVELS.some((level) => !state.fsReels.some((set) => set.weights[level] > 0))) return null;
+  const opens = {};
+  for (const input of openInputs()) {
+    const percent = Number(input.value);
+    if (input.value.trim() === '' || !(percent >= 0 && percent <= 100)) return null;
+    opens[input.dataset.open] = percent;
+  }
+  return { paytable, spins, baseReels: copy(state.reels), multipliers, fsReels: copy(state.fsReels), opens };
+}
+
+// Multiplier weights: one row per value, one input per level.
+const LEVELS = [1, 2, 3];
+const openInputs = () => [...document.querySelectorAll('[data-open]')];
+const multInputs = () => [...document.querySelectorAll('#mult-rows input')];
+function buildMultipliers(values) {
+  $('mult-rows').replaceChildren(...values.map((value) => {
+    const tr = document.createElement('tr');
+    tr.append(cell(`x${value}`));
+    for (const level of LEVELS) {
+      const td = document.createElement('td');
+      td.className = 'num';
+      const input = document.createElement('input');
+      Object.assign(input, { type: 'number', min: 0, step: 1 });
+      input.dataset.level = level;
+      input.dataset.value = value;
+      input.addEventListener('input', () => { multShares(); markChanges(); });
+      const share = document.createElement('span');
+      share.className = 'share';
+      td.append(input, share);
+      tr.append(td);
+    }
+    return tr;
+  }));
+}
+// The share of each value in its level's draws, and the average value per level.
+function multShares() {
+  const averages = [];
+  for (const level of LEVELS) {
+    const inputs = multInputs().filter((input) => Number(input.dataset.level) === level);
+    const total = inputs.reduce((sum, input) => sum + (Number(input.value) || 0), 0);
+    let mean = 0;
+    for (const input of inputs) {
+      const weight = Number(input.value) || 0;
+      input.nextSibling.textContent = total && weight ? `${(100 * weight / total).toFixed(1)}%` : '–';
+      if (total) mean += (Number(input.dataset.value) * weight) / total;
+    }
+    averages.push(total ? `x${mean.toFixed(2)}` : '–');
+  }
+  $('mult-average').replaceChildren(cell('Average'), ...averages.map((text) => cell(text, 'num')));
 }
 
 // The spins inputs: each names the value it edits in data-key ("base.3").
@@ -92,6 +156,8 @@ function markChanges() {
     for (const count of COUNTS) mark(row[count], !state.applied || Number(row[count].value) !== state.applied.paytable[symbol][count]);
   }
   for (const field of mechanicsFields()) mark(field, !state.applied || Number(field.value) !== getPath(state.applied.spins, field.dataset.key));
+  for (const input of openInputs()) mark(input, !state.applied || Number(input.value) !== state.applied.opens[input.dataset.open]);
+  for (const input of multInputs()) mark(input, !state.applied || Number(input.value) !== state.applied.multipliers[input.dataset.level][input.dataset.value]);
   const was = state.applied && state.applied.baseReels;
   for (const input of document.querySelectorAll('#reelsets input')) {
     const i = Number(input.dataset.set);
@@ -101,6 +167,16 @@ function markChanges() {
     const { reel, symbol } = input.dataset;
     mark(input, !was || state.reels[state.reel].counts[reel][symbol] !== was[state.reel].counts[reel][symbol]);
   }
+  const fsWas = state.applied && state.applied.fsReels;
+  for (const input of document.querySelectorAll('#fs-reelsets input')) {
+    const { set, level } = input.dataset;
+    mark(input, !fsWas || state.fsReels[set].weights[level] !== fsWas[set].weights[level]);
+  }
+  for (const input of document.querySelectorAll('#fs-reel-counts input')) {
+    const { reel, symbol } = input.dataset;
+    mark(input, !fsWas || state.fsReels[state.fsReel].counts[reel][symbol] !== fsWas[state.fsReel].counts[reel][symbol]);
+  }
+  if (fsWas && !same(state.fsReels.map((s) => s.counts), fsWas.map((s) => s.counts))) changed = true;
   // A set edited while another is on screen still counts.
   if (was && !same(state.reels.map((s) => s.counts), was.map((s) => s.counts))) changed = true;
   document.querySelector('.stats').classList.toggle('stale', Boolean(state.applied) && changed);
@@ -108,11 +184,17 @@ function markChanges() {
 
 function showParams(params) {
   for (const field of mechanicsFields()) field.value = getPath(params.spins, field.dataset.key);
+  for (const input of openInputs()) input.value = params.opens[input.dataset.open];
+  for (const input of multInputs()) input.value = params.multipliers[input.dataset.level][input.dataset.value];
+  multShares();
   for (const [symbol, row] of Object.entries(state.inputs)) {
     for (const count of COUNTS) row[count].value = params.paytable[symbol][count];
   }
   state.reels = copy(params.baseReels);
   state.reel = Math.min(state.reel, state.reels.length - 1);
+  state.fsReels = copy(params.fsReels);
+  renderFsSets();
+  renderFsCounts();
   renderReelSets();
   renderReelCounts();
   markChanges();
@@ -207,6 +289,75 @@ function renderReelLengths() {
   }));
 }
 
+// Free spins reel sets: name (click to edit its counts) and a weight per level.
+function renderFsSets() {
+  $('fs-reelsets').replaceChildren(...state.fsReels.map((set, i) => {
+    const tr = document.createElement('tr');
+    tr.className = i === state.fsReel ? 'current' : '';
+    const name = document.createElement('button');
+    name.type = 'button';
+    name.className = 'set-name';
+    name.textContent = set.name;
+    name.addEventListener('click', () => { state.fsReel = i; renderFsSets(); renderFsCounts(); markChanges(); });
+    tr.append(cell(name));
+    for (const level of LEVELS) {
+      const weight = numberInput(set.weights[level], (input) => { set.weights[level] = input.value.trim() === '' ? NaN : Number(input.value); renderFsShares(); });
+      weight.step = 'any';
+      weight.dataset.set = i;
+      weight.dataset.level = level;
+      const share = document.createElement('span');
+      share.className = 'share';
+      const td = cell(weight, 'num');
+      td.append(share);
+      tr.append(td);
+    }
+    return tr;
+  }));
+  renderFsShares();
+}
+
+function renderFsShares() {
+  for (const level of LEVELS) {
+    const total = state.fsReels.reduce((sum, set) => sum + (set.weights[level] > 0 ? set.weights[level] : 0), 0);
+    document.querySelectorAll(`#fs-reelsets input[data-level="${level}"]`).forEach((input, i) => {
+      const weight = state.fsReels[i].weights[level];
+      input.nextSibling.textContent = total > 0 && weight >= 0 ? `${((100 * weight) / total).toFixed(1)}%` : '–';
+    });
+  }
+}
+
+// The symbol counts of the selected free spins set.
+function renderFsCounts() {
+  const set = state.fsReels[state.fsReel];
+  $('fs-reel-title').textContent = `${set.name}: symbols per reel`;
+  $('fs-reel-counts').replaceChildren(...Object.entries(state.fsSymbols).map(([symbol, name]) => {
+    const tr = document.createElement('tr');
+    tr.append(cell(name));
+    set.counts.forEach((reel, index) => {
+      const input = numberInput(reel[symbol], (field) => {
+        reel[symbol] = field.value.trim() === '' ? NaN : Number(field.value);
+        renderFsLengths();
+      });
+      input.dataset.reel = index;
+      input.dataset.symbol = symbol;
+      tr.append(cell(input, 'num'));
+    });
+    return tr;
+  }));
+  renderFsLengths();
+}
+
+// Strip lengths, and how many multiplier symbols a spin shows on average.
+function renderFsLengths() {
+  const set = state.fsReels[state.fsReel];
+  const lengths = set.counts.map((reel) => Object.values(reel).reduce((sum, n) => sum + (n > 0 ? n : 0), 0));
+  $('fs-reel-lengths').replaceChildren(cell('Strip length'), ...lengths.map((n) => cell(String(n), 'num')));
+  const shown = set.counts.map((reel, i) => (lengths[i] ? (3 * (reel.CASH > 0 ? reel.CASH : 0)) / lengths[i] : 0));
+  const td = cell(`Multiplier symbols per spin: ${shown.reduce((a, b) => a + b, 0).toFixed(2)}`);
+  td.colSpan = 6;
+  $('fs-reel-cash').replaceChildren(td);
+}
+
 function showSaved(names, selected) {
   $('saved').replaceChildren(...names.map((name) => new Option(name, name)));
   if (selected) $('saved').value = selected;
@@ -283,6 +434,25 @@ function showMatrix() {
     );
     const bar = (label, n) => ({ label, bars: [{ className: 's3', value: n, title: `${label}: ${n.toLocaleString('en')} features, ${pct(n / fs.features)}` }] });
     drawChart([bar('All features', fs.features), bar('Level 2, 1+', fs.visits[2].any), bar('Level 2, 2+', fs.visits[2].many), bar('Level 3, 1+', fs.visits[3].any), bar('Level 3, 2+', fs.visits[3].many)]);
+    return;
+  }
+
+  if (state.view === 'fs' && state.fsView === 'wins') {
+    // Features by the size of the whole feature win.
+    $('matrix-hint').textContent = 'Free spins: how many features paid a total win of this size, in bets. The RTP column is what the features of that size return.';
+    $('chart-axis').textContent = 'Features, by total win';
+    head('Feature win, x bet', 'Features', 'Share of features', '1 in x features', 'RTP');
+    if (!stats) return;
+    const range = (b) => (b.to === null ? `${b.from.toLocaleString('en')} and over` : b.from === 0 ? `under ${b.to}` : `${b.from.toLocaleString('en')} – ${b.to.toLocaleString('en')}`);
+    const total = stats.freeSpins.features;
+    $('matrix').replaceChildren(
+      ...stats.featureWins.map((b) => row(range(b), b.features.toLocaleString('en'), pct(b.features / total), oneIn(b.features / total), pct(b.rtp))),
+      row('Average feature', `${stats.averageFeature.toFixed(1)} x bet`, '', '', pct(stats.rtp.freeSpins)),
+    );
+    drawChart(stats.featureWins.map((b) => ({
+      label: b.to === null ? `≥${b.from.toLocaleString('en')}` : `<${b.to.toLocaleString('en')}`,
+      bars: [{ className: 's3', value: b.features, title: `${range(b)} x bet: ${b.features.toLocaleString('en')} features, ${pct(b.features / total)}` }],
+    })));
     return;
   }
 
@@ -556,6 +726,10 @@ async function apply(shuffleAll = false) {
   state.reels.forEach((set, i) => {
     if (shuffleAll === true || (was && !same(set.counts, was[i].counts))) set.seed = newSeed();
   });
+  const fsWas = state.applied && state.applied.fsReels;
+  state.fsReels.forEach((set, i) => {
+    if (shuffleAll === true || (fsWas && !same(set.counts, fsWas[i].counts))) set.seed = newSeed();
+  });
   const params = readParams();
   if (!params) return setStatus(BAD_INPUT, true);
   $('apply').disabled = true;
@@ -581,17 +755,26 @@ async function init() {
   const data = await api('/api/tune/state');
   state.symbols = data.symbols;
   state.reelSymbols = data.reelSymbols;
+  state.fsSymbols = data.fsSymbols;
   setupSettings(data.machine);
   buildPaytable();
+  buildMultipliers(data.multiplierValues);
   showParams(data.live);
   showSaved(data.saved);
   showMatrix();
 
-  for (const field of mechanicsFields()) field.addEventListener('input', markChanges);
+  for (const field of [...mechanicsFields(), ...openInputs()]) field.addEventListener('input', markChanges);
   for (const tab of document.querySelectorAll('.tab')) {
     tab.addEventListener('click', () => {
       for (const other of document.querySelectorAll('.tab')) other.classList.toggle('current', other === tab);
       for (const body of document.querySelectorAll('.tab-body')) body.hidden = body.id !== `tab-${tab.dataset.tab}`;
+    });
+  }
+  for (const tab of document.querySelectorAll('.mech-tab')) {
+    tab.addEventListener('click', () => {
+      for (const other of document.querySelectorAll('.mech-tab')) other.classList.toggle('current', other === tab);
+      $('mech-awards').hidden = tab.dataset.mech !== 'awards';
+      $('mech-multipliers').hidden = tab.dataset.mech !== 'multipliers';
     });
   }
   for (const tab of document.querySelectorAll('.stat-tab')) {
@@ -624,7 +807,7 @@ async function init() {
   $('push').addEventListener('click', async () => {
     const params = readParams();
     if (!params) return setStatus(BAD_INPUT, true);
-    if (!window.confirm('Make the game use this paytable, these spins and these base reels for every round from now on?')) return undefined;
+    if (!window.confirm('Make the game use this paytable, these free spins settings and these reels for every round from now on?')) return undefined;
     try { await api('/api/tune/push', params); setStatus('Pushed: the game now runs on these values.'); } catch (err) { setStatus(err.message, true); }
     return undefined;
   });

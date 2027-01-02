@@ -43,34 +43,33 @@ const RICH_SCATTERS = [4, 6, 6, 6, 1];
 // of three. Wilds come stacked too.
 const STACKED = { J: 9, Q: 9, K: 6, A: 6, SOLDIER: 6, ARCHITECT: 6, HACKER: 3, BOSS: 3, AGENT: 3 };
 const STACKED_WILDS = [6, 6, 6, 3, 3];
-const STACK = { baseStacked: 3 };
+const STACK = { baseStacked: 3, fsStacked: 3 };
 const baseReel = (i, scatters) => {
   const counts = { ...BASE };
   for (const [symbol, extra] of Object.entries(BASE_LATE[i] || {})) counts[symbol] += extra;
   return { ...counts, WILD: BASE_WILDS[i], SILVER: scatters };
 };
 
-// Free spins: the first three reels are packed with J and Q, so small wins come up
-// often; reels 4 and 5 are an even mix, so longer wins stay rare. Every level carries
-// wilds and multiplier symbols (CASH) on every reel. Reel 5 also carries the R that
-// opens the next level: a diamond on level 1, an emerald on level 2, none on level 3.
-const FRONT = { J: 11, Q: 10, K: 7, A: 6, BOSS: 2, SOLDIER: 2, ARCHITECT: 2, HACKER: 1, AGENT: 1 };
-const TAIL = { J: 6, Q: 6, K: 6, A: 6, BOSS: 5, SOLDIER: 5, ARCHITECT: 4, HACKER: 4, AGENT: 3 };
-const OPENERS = 2; // of the level's R on reel 5
-const level = (wilds, cash, opener) => reels((i) => ({
-  ...(i < 3 ? FRONT : TAIL), WILD: wilds[i], CASH: cash, ...(i === 4 && opener ? { [opener]: OPENERS } : {}),
-}));
+// Free spins: copies of the base game sets without scatters. Multiplier symbols (CASH)
+// are added so that a spin shows about one on average. Which set a level draws, and
+// how often, is set by the weights in FS_REELS (server/game/config.js); the R that
+// opens the next level lands by chance and is not on the strips.
+const FS_CASH = 5;
+const FS_STACKED_CASH = 4;
+const fsReel = (counts, wilds, cash) => (i) => ({ ...counts(i), WILD: wilds[i], CASH: cash });
+const baseSymbols = (i) => { const { WILD, SILVER, ...rest } = baseReel(i, 0); return rest; };
 
 const DESIGN = {
   base: reels((i) => baseReel(i, BASE_SCATTERS[i])),
   baseRich: reels((i) => baseReel(i, RICH_SCATTERS[i])),
   baseStacked: reels((i) => ({ ...STACKED, WILD: STACKED_WILDS[i], SILVER: BASE_SCATTERS[i] })),
-  fs1: level([1, 2, 3, 3, 3], 3, 'DIAMOND'),
-  fs2: level([3, 3, 3, 3, 3], 3, 'EMERALD'),
-  fs3: level([4, 4, 4, 4, 4], 4, null),
+  fsBase: reels(fsReel(baseSymbols, BASE_WILDS, FS_CASH)),
+  fsRich: reels(fsReel(baseSymbols, BASE_WILDS, FS_CASH)),
+  fsStacked: reels(fsReel(() => STACKED, STACKED_WILDS, FS_STACKED_CASH)),
 };
 
-const SEEDS = { base: 1000, baseRich: 1500, baseStacked: 1700, fs1: 2300, fs2: 3300, fs3: 4300 };
+
+const SEEDS = { base: 1000, baseRich: 1500, baseStacked: 1700, fsBase: 2300, fsRich: 2500, fsStacked: 2700 };
 
 function build() {
   const sets = {};

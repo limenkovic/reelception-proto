@@ -212,6 +212,9 @@ function simulateBase(spins, seed = 1) {
 
 // Plays `features` whole features with a seeded generator and reports averages.
 // Wins are in bets. The trigger size follows the base game's own distribution.
+// Edges of the feature win buckets, in bets.
+const FEATURE_EDGES = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000];
+
 function simulateFeatures(features, seed = 1) {
   const rng = seededRng(seed);
   const bet = PAYLINES.length * 10;
@@ -229,6 +232,9 @@ function simulateFeatures(features, seed = 1) {
   out.bands = [0, 1, 5, 10, 20, 50, 100, 500, 1000, 5000].map((from) => [from, 0]);
   for (const l of levels) out.perLevel[l] = { spins: 0, win: 0, cash: 0, wildsLanded: 0, hits: 0 };
   // Features by the highest level they reached: how many, their win, how many paid under 5 bets.
+  // Features by the size of the whole win: under 1 bet, 1 to 2, ... (FEATURE_EDGES).
+  out.winBuckets = new Array(FEATURE_EDGES.length + 1).fill(0);
+  out.winBucketSums = new Array(FEATURE_EDGES.length + 1).fill(0);
   out.byTop = {};
   for (const l of levels) out.byTop[l] = { features: 0, win: 0, small: 0 };
   // Features that opened level 2 / level 3 at least once (any) and more than once
@@ -262,6 +268,9 @@ function simulateFeatures(features, seed = 1) {
       if (win >= out.bands[b][0]) { out.bands[b][1]++; break; }
     }
     wins[i] = win;
+    const bucket = FEATURE_EDGES.findIndex((edge) => win < edge);
+    out.winBuckets[bucket < 0 ? FEATURE_EDGES.length : bucket]++;
+    out.winBucketSums[bucket < 0 ? FEATURE_EDGES.length : bucket] += win;
     out.win += win;
     out.winSq += win * win;
     out.winP4 += win ** 4; // for the spread of the deviation
@@ -285,7 +294,7 @@ function simulateFeatures(features, seed = 1) {
   return out;
 }
 
-module.exports = {
+module.exports = { FEATURE_EDGES,
   seededRng, expectedInView, chanceInView, scatterCountChances, naturalTriggerChances, triggerGaps, triggerChances, baseReturn,
   lineReturn, spinHitRate, simulateBase, WIN_EDGES, simulateFeatures,
 };

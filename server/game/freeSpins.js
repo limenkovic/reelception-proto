@@ -86,7 +86,15 @@ function drawMultiplier(rng, level) {
 // state. `tweak(grid)` may alter the grid right after the reels stop (cheats).
 function playFreeSpin(state, rng = engine.defaultRng, tweak = null) {
   const level = currentLevel(state);
-  const { grid } = engine.spinReels(rng, config.stripsFor(level));
+  // The reel set is drawn by its weight on this level.
+  const { grid } = engine.spinReels(rng, config.drawFsReels(level, () => rng(1e9) / 1e9).strips);
+  // The R that opens the next level lands by chance, on reel 5, clear of frozen wilds.
+  const lands = FREE_SPINS.opens[level] && rng(1e9) / 1e9 < (FREE_SPINS.openChance[level] || 0);
+  if (lands) {
+    const last = grid.length - 1;
+    const free = grid[last].map((_, row) => row).filter((row) => ![...state.silver.wilds, ...state.gold.wilds].some(([r, w]) => r === last && w === row));
+    if (free.length) grid[last][free[rng(free.length)]] = FREE_SPINS.opens[level];
+  }
   if (tweak) tweak(grid);
 
   // Frozen wilds cover whatever landed underneath them.

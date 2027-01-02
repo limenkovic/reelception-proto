@@ -686,6 +686,25 @@ body {
   cursor: pointer;
 }
 
+.auto-buys { position: absolute; left: 11.6%; top: 86.2%; translate: -50% -50%; display: flex; gap: 0.35cqw; }
+.auto-buy {
+  padding: 0.35cqw 0.6cqw;
+  border: 0.1cqw solid var(--hot);
+  border-radius: 1cqw;
+  background: rgba(14, 16, 12, 0.82);
+  color: #f2ebdb;
+  font-family: var(--font-ui);
+  font-size: 0.75cqw;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.auto-buy:hover:not(:disabled), .auto-buy[aria-pressed='true'] { background: rgba(40, 46, 34, 0.95); box-shadow: 0 0 0.8cqw var(--hot); }
+.auto-buy:disabled { opacity: 0.45; cursor: default; }
+.auto-buy[hidden] { display: none; }
+
 .buy:hover:not(:disabled) { background: rgba(40, 46, 34, 0.95); box-shadow: 0 0 1cqw var(--hot); }
 .buy:disabled { opacity: 0.45; cursor: default; }
 .buy[hidden] { display: none; }

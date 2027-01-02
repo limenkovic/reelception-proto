@@ -12,9 +12,9 @@ const TITLES = {
   base: 'Base game. No multiplier symbols. Few scatters (SILVER).',
   baseRich: 'Base game, scatter-rich: the base reels with more scatters on reels 1 to 4 (see RICH_REELS in the config).',
   baseStacked: 'Base game, stacked: symbols in stacks of three, for wins on many lines at once.',
-  fs1: 'Free spins level 1. The diamond R on reel 5 opens level 2.',
-  fs2: 'Free spins level 2. The emerald R on reel 5 opens level 3.',
-  fs3: 'Free spins level 3. No R.',
+  fsBase: 'Free spins, copy of the base reels: multiplier symbols added, no scatters.',
+  fsRich: 'Free spins, copy of the scatter-rich reels (same counts as the copy of the base reels; not drawn for now).',
+  fsStacked: 'Free spins, copy of the stacked reels: multiplier symbols added, no scatters.',
 };
 
 function formatStrip(strip) {
@@ -25,7 +25,7 @@ function formatStrip(strip) {
   return `  [\n${lines.join('\n')}\n  ],`;
 }
 
-// `sets` is { base, baseRich, fs1, fs2, fs3 }. The comment block at the top of the file is kept.
+// `sets` holds one entry per title above. The comment block at the top of the file is kept.
 function writeReelSets(sets) {
   const current = fs.readFileSync(FILE, 'utf8');
   let out = current.slice(0, current.indexOf('// Base game.'));

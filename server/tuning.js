@@ -21,7 +21,7 @@ const os = require('os');
 const { fork } = require('child_process');
 const config = require('./game/config');
 const { buildSet } = require('../scripts/lib/strips');
-const { WIN_EDGES } = require('../scripts/lib/math');
+const { WIN_EDGES, FEATURE_EDGES } = require('../scripts/lib/math');
 
 const SAVE_DIR = path.join(__dirname, '..', 'data', 'tuning');
 const WORKER = path.join(__dirname, '..', 'scripts', 'tune_worker.js');
@@ -34,6 +34,9 @@ const MIN_STRIP = 12;
 // The base game reel sets, in the order the tuning screen lists them.
 const BASE_SETS = config.BASE_REELS;
 const BASE_SYMBOLS = [...Object.keys(config.PAYTABLE), config.SCATTER];
+// Free spins reel sets: the paying symbols and the multiplier symbol.
+const FS_SETS = config.FS_REELS;
+const FS_SYMBOLS = [...Object.keys(config.PAYTABLE), config.MULTIPLIER];
 let revision = 1; // goes up with every push, so open games fetch the rules again
 
 // Returns a clean copy of the paytable, or null if it is not one: every paying symbol
@@ -66,10 +69,62 @@ function cleanSpins(spins) {
   return ok(spins.level2) && ok(spins.level3) ? { base, level2: spins.level2, level3: spins.level3 } : null;
 }
 
-// How many of each base game symbol a reel set carries, per reel.
-const countsOf = (strips) => strips.map((strip) =>
-  Object.fromEntries(BASE_SYMBOLS.map((symbol) => [symbol, strip.filter((s) => s === symbol).length])));
+// Multiplier values the tuning screen lists, one row each; a level draws among those
+// with a weight above 0.
+const MULTIPLIER_ROWS = [2, 3, 4, 5, 8, 10, 15, 20, 25, 50, 75, 100];
+const LEVELS = [1, 2, 3];
+const MAX_WEIGHT = 1000000;
+
+// Returns clean multiplier weights, { level: { value: weight } } with every row, or
+// null: whole weights, 0 or more, at least one above 0 per level.
+function cleanMultipliers(multipliers) {
+  if (!multipliers || typeof multipliers !== 'object') return null;
+  const out = {};
+  for (const level of LEVELS) {
+    const row = multipliers[level] || {};
+    out[level] = {};
+    for (const value of MULTIPLIER_ROWS) {
+      const weight = row[value] === undefined ? 0 : Number(row[value]);
+      if (!Number.isInteger(weight) || weight < 0 || weight > MAX_WEIGHT) return null;
+      out[level][value] = weight;
+    }
+    if (!Object.values(out[level]).some((weight) => weight > 0)) return null;
+  }
+  return out;
+}
+const liveMultipliers = () => Object.fromEntries(LEVELS.map((level) => {
+  const live = new Map(config.MULTIPLIER_VALUES[level]);
+  return [level, Object.fromEntries(MULTIPLIER_ROWS.map((value) => [value, live.get(value) || 0]))];
+}));
+
+// How many of each listed symbol a reel set carries, per reel.
+const countsOf = (strips, symbols = BASE_SYMBOLS) => strips.map((strip) =>
+  Object.fromEntries(symbols.map((symbol) => [symbol, strip.filter((s) => s === symbol).length])));
 const sameCounts = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+// Returns clean symbol counts for the five reels of a set, or null. `spaced` symbols
+// are kept apart so that a reel never shows two of one kind: that needs room.
+function cleanCounts(given, symbols, spaced, stack) {
+  if (!Array.isArray(given) || given.length !== config.REELS) return null;
+  const counts = [];
+  for (const reel of given) {
+    const row = {};
+    for (const symbol of symbols) {
+      const n = Number(reel && reel[symbol]);
+      if (!Number.isInteger(n) || n < 0 || n > MAX_ON_REEL) return null;
+      row[symbol] = n;
+    }
+    const others = Object.values(row).reduce((a, b) => a + b, 0) - spaced.reduce((sum, symbol) => sum + row[symbol], 0);
+    if (others < MIN_STRIP || spaced.some((symbol) => others < (2 + (stack || 1)) * row[symbol])) return null;
+    counts.push(row);
+  }
+  return counts;
+}
+function cleanSeed(value) {
+  const seed = value === null || value === undefined ? null : Number(value);
+  return seed !== null && (!Number.isInteger(seed) || seed < 0 || seed > 2 ** 31) ? undefined : seed;
+}
+const okWeight = (weight) => Number.isFinite(weight) && weight >= 0 && weight <= 1e6;
 
 // Returns a clean copy of the base reel sets, or null. Left out, the live ones are used
 // (sets saved before the reels could be tuned).
@@ -79,24 +134,11 @@ function cleanBaseReels(baseReels) {
   const out = [];
   for (const [i, set] of BASE_SETS.entries()) {
     const given = baseReels[i];
-    if (!given || given.id !== set.id || !Array.isArray(given.counts) || given.counts.length !== config.REELS) return null;
+    if (!given || given.id !== set.id) return null;
     const weight = Number(given.weight);
-    if (!Number.isFinite(weight) || weight < 0 || weight > 1e6) return null;
-    const seed = given.seed === null || given.seed === undefined ? null : Number(given.seed);
-    if (seed !== null && (!Number.isInteger(seed) || seed < 0 || seed > 2 ** 31)) return null;
-    const counts = [];
-    for (const reel of given.counts) {
-      const row = {};
-      for (const symbol of BASE_SYMBOLS) {
-        const n = Number(reel && reel[symbol]);
-        if (!Number.isInteger(n) || n < 0 || n > MAX_ON_REEL) return null;
-        row[symbol] = n;
-      }
-      // Scatters are spaced out so that a reel never shows two: that needs room.
-      const others = Object.values(row).reduce((a, b) => a + b, 0) - row[config.SCATTER];
-      if (others < MIN_STRIP || others < (2 + (set.stack || 1)) * row[config.SCATTER]) return null;
-      counts.push(row);
-    }
+    const seed = cleanSeed(given.seed);
+    const counts = cleanCounts(given.counts, BASE_SYMBOLS, [config.SCATTER], set.stack);
+    if (!okWeight(weight) || seed === undefined || !counts) return null;
     out.push({ id: set.id, name: set.name, weight, seed, counts });
   }
   return out.some((set) => set.weight > 0) ? out : null;
@@ -107,6 +149,39 @@ function liveBaseReels() {
   const chances = config.baseReels();
   return BASE_SETS.map((set, i) => ({ id: set.id, name: set.name, weight: Math.round(chances[i].chance * 10000) / 100, seed: null, counts: countsOf(config.REEL_SETS[set.id]) }));
 }
+
+// Returns a clean copy of the free spins reel sets, or null: as the base ones, with a
+// weight per level. Left out, the live ones are used.
+function cleanFsReels(fsReels) {
+  if (fsReels === undefined) return liveFsReels();
+  if (!Array.isArray(fsReels) || fsReels.length !== FS_SETS.length) return null;
+  const out = [];
+  for (const [i, set] of FS_SETS.entries()) {
+    const given = fsReels[i];
+    if (!given || given.id !== set.id || !given.weights) return null;
+    const weights = Object.fromEntries(LEVELS.map((level) => [level, Number(given.weights[level])]));
+    const seed = cleanSeed(given.seed);
+    const counts = cleanCounts(given.counts, FS_SYMBOLS, [config.MULTIPLIER], set.stack);
+    if (!Object.values(weights).every(okWeight) || seed === undefined || !counts) return null;
+    out.push({ id: set.id, name: set.name, weights, seed, counts });
+  }
+  return LEVELS.every((level) => out.some((set) => set.weights[level] > 0)) ? out : null;
+}
+const liveFsReels = () => FS_SETS.map((set) => ({ id: set.id, name: set.name, weights: { ...set.weights }, seed: null, counts: countsOf(config.REEL_SETS[set.id], FS_SYMBOLS) }));
+
+// The chance, in percent, that the R which opens the next level lands on a spin of
+// level 1 and of level 2: { 1: percent, 2: percent }, each from 0 to 100, or null.
+function cleanOpens(opens) {
+  if (!opens || typeof opens !== 'object') return null;
+  const out = {};
+  for (const level of [1, 2]) {
+    const percent = Number(opens[level]);
+    if (!Number.isFinite(percent) || percent < 0 || percent > 100) return null;
+    out[level] = percent;
+  }
+  return out;
+}
+const liveOpens = () => Object.fromEntries([1, 2].map((level) => [level, Math.round(config.FREE_SPINS.openChance[level] * 1e6) / 1e4]));
 
 // Puts a parameter set into the game config of this process.
 function applyTo(params) {
@@ -119,10 +194,20 @@ function applyTo(params) {
     // The strips are rewritten in place, so everything that holds them sees the change.
     buildSet(set.counts, set.seed === null ? 1 : set.seed, config.BASE_REELS[i].stack || 1).forEach((strip, reel) => live[reel].splice(0, live[reel].length, ...strip));
   }
+  for (const [i, set] of params.fsReels.entries()) {
+    Object.assign(config.FS_REELS[i].weights, set.weights);
+    const live = config.REEL_SETS[set.id];
+    if (set.seed === null && sameCounts(set.counts, countsOf(live, FS_SYMBOLS))) continue;
+    buildSet(set.counts, set.seed === null ? 1 : set.seed, config.FS_REELS[i].stack || 1).forEach((strip, reel) => live[reel].splice(0, live[reel].length, ...strip));
+  }
+  for (const level of [1, 2]) config.FREE_SPINS.openChance[level] = params.opens[level] / 100;
   for (const [symbol, row] of Object.entries(params.paytable)) Object.assign(config.PAYTABLE[symbol], row);
   Object.assign(config.FREE_SPINS.awards, params.spins.base);
   config.FREE_SPINS.levelSpins[2] = params.spins.level2;
   config.FREE_SPINS.levelSpins[3] = params.spins.level3;
+  for (const level of LEVELS) {
+    config.MULTIPLIER_VALUES[level] = MULTIPLIER_ROWS.filter((value) => params.multipliers[level][value] > 0).map((value) => [value, params.multipliers[level][value]]);
+  }
 }
 
 // Returns a clean parameter set, or null.
@@ -130,7 +215,11 @@ function cleanParams(params) {
   const paytable = cleanPaytable(params && params.paytable);
   const spins = params && params.spins === undefined ? liveParams().spins : cleanSpins(params && params.spins);
   const baseReels = cleanBaseReels(params && params.baseReels);
-  return paytable && spins && baseReels ? { paytable, spins, baseReels } : null;
+  // Sets saved before the multiplier weights could be edited take the live ones.
+  const multipliers = params && params.multipliers === undefined ? liveMultipliers() : cleanMultipliers(params && params.multipliers);
+  const fsReels = cleanFsReels(params && params.fsReels);
+  const opens = params && params.opens === undefined ? liveOpens() : cleanOpens(params && params.opens);
+  return paytable && spins && baseReels && multipliers && fsReels && opens ? { paytable, spins, baseReels, multipliers, fsReels, opens } : null;
 }
 
 // The parameters the game runs on now.
@@ -138,6 +227,9 @@ const liveParams = () => ({
   paytable: cleanPaytable(config.PAYTABLE),
   spins: { base: { ...config.FREE_SPINS.awards }, level2: config.FREE_SPINS.levelSpins[2], level3: config.FREE_SPINS.levelSpins[3] },
   baseReels: liveBaseReels(),
+  multipliers: liveMultipliers(),
+  fsReels: liveFsReels(),
+  opens: liveOpens(),
 });
 
 // Puts a parameter set live, for every round from now on.
@@ -288,6 +380,13 @@ function combine(parts) {
       return [count, { hitRate: cell.hits / base.spins, rtp: cell.win / base.spins }];
     }))])),
     averageFeature, // in bets
+    // Features by the size of the whole feature win, in bets: [{ from, to, features }],
+    // from inclusive, to exclusive (null = no upper end);
+    // rtp is what the features of that size return, as a share of the bet.
+    featureWins: (() => {
+      const sums = addLists((p) => p.features.winBucketSums);
+      return addLists((p) => p.features.winBuckets).map((count, i) => ({ from: i ? FEATURE_EDGES[i - 1] : 0, to: i < FEATURE_EDGES.length ? FEATURE_EDGES[i] : null, features: count, rtp: (sums[i] / nF) * triggerChance }));
+    })(),
     // Free spins by level. `rtp` is the share of the bet: win per feature times how
     // often a feature starts.
     freeSpins: {
@@ -331,4 +430,4 @@ function load(name) {
   return cleanParams(JSON.parse(fs.readFileSync(fileFor(name), 'utf8')));
 }
 
-module.exports = { BASE_SYMBOLS, machine, cleanParams, cleanName, liveParams, applyTo, push, revision: () => revision, simulate, listSaved, save, load };
+module.exports = { BASE_SYMBOLS, FS_SYMBOLS, MULTIPLIER_ROWS, machine, cleanParams, cleanName, liveParams, applyTo, push, revision: () => revision, simulate, listSaved, save, load };

@@ -83,3 +83,72 @@ test('the stacked reel set keeps its symbols in stacks when it is rebuilt', () =
   }
   old.forEach((strip, reel) => strips[reel].splice(0, strips[reel].length, ...strip));
 });
+
+test('multiplier weights are applied per level; a weight of 0 drops the value', () => {
+  const before = tuning.liveParams();
+  const params = JSON.parse(JSON.stringify(before));
+  params.multipliers[2] = { ...Object.fromEntries(tuning.MULTIPLIER_ROWS.map((v) => [v, 0])), 5: 7, 50: 1 };
+  tuning.push(tuning.cleanParams(params));
+  assert.deepEqual(config.MULTIPLIER_VALUES[2], [[5, 7], [50, 1]]);
+  assert.deepEqual(config.MULTIPLIER_VALUES[1], Object.entries(before.multipliers[1]).filter(([, w]) => w > 0).map(([v, w]) => [Number(v), w]));
+  params.multipliers[3] = Object.fromEntries(tuning.MULTIPLIER_ROWS.map((v) => [v, 0]));
+  assert.equal(tuning.cleanParams(params), null); // a level needs a value
+  const { multipliers, ...old } = before;
+  assert.deepEqual(tuning.cleanParams(old).multipliers, tuning.liveParams().multipliers); // older saved sets
+  tuning.push(before);
+  assert.deepEqual(tuning.liveParams().multipliers, before.multipliers);
+});
+
+test('free spins reel sets: weights per level, counts and the chance of the R are applied', () => {
+  const before = tuning.liveParams();
+  const old = config.FS_REELS.map((set) => config.REEL_SETS[set.id].map((strip) => strip.slice()));
+  const params = JSON.parse(JSON.stringify(before));
+  params.fsReels[0].weights = { 1: 1, 2: 0, 3: 3 };
+  params.fsReels[2].weights = { 1: 1, 2: 5, 3: 1 };
+  params.opens = { 1: 12.5, 2: 0 };
+  params.fsReels[0].counts[0].CASH = 2;
+  tuning.push(tuning.cleanParams(params));
+  assert.equal(config.fsReels(1)[0].chance, 0.5);
+  assert.equal(config.fsReels(2)[2].chance, 1);
+  assert.equal(config.fsReels(3)[0].chance, 0.75);
+  assert.deepEqual(config.FREE_SPINS.openChance, { 1: 0.125, 2: 0 });
+  assert.equal(config.REEL_SETS.fsBase[0].filter((s) => s === 'CASH').length, 2);
+  const bad = JSON.parse(JSON.stringify(params));
+  assert.equal(tuning.cleanParams({ ...bad, opens: { 1: 101, 2: 0 } }), null); // a chance, in percent
+  for (const set of bad.fsReels) set.weights[2] = 0;
+  assert.equal(tuning.cleanParams(bad), null); // every level needs a set
+  const { fsReels, ...older } = before;
+  assert.deepEqual(tuning.cleanParams(older).fsReels.map((s) => s.weights), params.fsReels.map((s) => s.weights)); // older saved sets take the live ones
+  config.FS_REELS.forEach((set, i) => {
+    Object.assign(set.weights, before.fsReels[i].weights);
+    old[i].forEach((strip, reel) => config.REEL_SETS[set.id][reel].splice(0, config.REEL_SETS[set.id][reel].length, ...strip));
+  });
+  Object.assign(config.FREE_SPINS.openChance, { 1: before.opens[1] / 100, 2: before.opens[2] / 100 });
+  assert.deepEqual(tuning.liveParams().fsReels, before.fsReels);
+  assert.deepEqual(tuning.liveParams().opens, before.opens);
+});
+
+test('the R lands on reel 5 about as often as its chance says, never on level 3', () => {
+  const freeSpins = require('../server/game/freeSpins');
+  const { seededRng } = require('../scripts/lib/math');
+  const before = { ...config.FREE_SPINS.openChance };
+  Object.assign(config.FREE_SPINS.openChance, { 1: 0.25, 2: 0.25 });
+  const rng = seededRng(5);
+  const seen = { 1: 0, 2: 0, 3: 0 };
+  const spins = { 1: 0, 2: 0, 3: 0 };
+  for (let i = 0; i < 3000; i++) {
+    let state = freeSpins.afterBaseSpin(3, 100, 0).freeSpins;
+    while (state) {
+      const spin = freeSpins.playFreeSpin(state, rng);
+      spins[spin.level]++;
+      const at = spin.grid.flatMap((column, reel) => column.map((s) => (config.SCATTERS.includes(s) ? reel : -1))).filter((reel) => reel >= 0);
+      assert.ok(at.every((reel) => reel === config.REELS - 1));
+      if (at.length) seen[spin.level]++;
+      state = spin.freeSpins;
+    }
+  }
+  assert.ok(Math.abs(seen[1] / spins[1] - 0.25) < 0.02, String(seen[1] / spins[1]));
+  assert.ok(seen[2] > 0 && seen[2] / spins[2] <= 0.27);
+  assert.equal(seen[3], 0);
+  Object.assign(config.FREE_SPINS.openChance, before);
+});

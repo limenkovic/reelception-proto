@@ -85,8 +85,10 @@ app.get('/api/config', (req, res) => {
     // talking to a server that was not restarted says so instead of misbehaving.
     apiVersion: API_VERSION,
     // Per mode, which reels carry a scatter (the client uses it for anticipation).
-    scatterReels: Object.fromEntries(config.MODES.map((mode) =>
-      [mode, config.REEL_SETS[mode].map((strip) => strip.some((symbol) => config.SCATTERS.includes(symbol)))])),
+    scatterReels: Object.fromEntries(config.MODES.map((mode, i) =>
+      [mode, config.PAYLINES[0].map((_, reel) => (i
+        ? reel === config.REELS - 1 && config.FREE_SPINS.openChance[i] > 0
+        : config.baseReels().some((set) => set.chance > 0 && set.strips[reel].some((symbol) => config.SCATTERS.includes(symbol)))))])),
     cheats: CHEATS,
     // Goes up when the tuning screen changes the rules, so open games fetch them again.
     revision: tuning.revision(),
@@ -151,6 +153,8 @@ app.get('/api/tune/state', (req, res) => res.json({
   saved: tuning.listSaved(),
   symbols: Object.fromEntries(Object.keys(config.PAYTABLE).map((s) => [s, (config.SYMBOLS[s] || {}).name || s])),
   reelSymbols: Object.fromEntries(tuning.BASE_SYMBOLS.map((s) => [s, (config.SYMBOLS[s] || {}).name || s])),
+  fsSymbols: Object.fromEntries(tuning.FS_SYMBOLS.map((s) => [s, (config.SYMBOLS[s] || {}).name || s])),
+  multiplierValues: tuning.MULTIPLIER_ROWS, // the values the multiplier weights table lists
   machine: tuning.machine(), // cores and the simulation sizes on offer
 }));
 
