@@ -238,7 +238,36 @@ function showMatrix() {
     return tr;
   };
   const stats = state.stats;
-  $('legend').hidden = state.view === 'wins';
+  $('legend').hidden = state.view === 'wins' || state.view === 'scatter';
+  $('legend-scatter').hidden = state.view !== 'scatter';
+
+  if (state.view === 'scatter') {
+    $('matrix-hint').textContent = 'Base game scatters. An anticipation is a spin where two scatters have landed before the last reel, so the remaining reels are held back. The chart shows how many paid spins pass between two features.';
+    $('chart-axis').textContent = 'Occurrences, by the exact number of spins between two free spins (the longest 1% of waits are cut off)';
+    head('Measure', 'Value');
+    if (!stats) return;
+    const sc = stats.baseScatter;
+    const per = (n) => (sc.features ? (n / sc.features).toFixed(2) : '–');
+    const spins = (n) => (n === null ? '–' : `${n.toLocaleString('en', { maximumFractionDigits: 1 })} spins`);
+    $('matrix').replaceChildren(
+      row('Anticipations between two free spins', per(sc.anticipations)),
+      row('… of which without a trigger', per(sc.anticipations - sc.anticipationHits)),
+      row('Anticipation', oneIn(sc.anticipations / stats.sample.baseSpins)),
+      row('Anticipations that trigger', sc.anticipations ? pct(sc.anticipationHits / sc.anticipations) : '–'),
+      row('Spins between features, average', `${spins(sc.meanGap)} (ideal ${sc.idealGap.toFixed(1)})`),
+      row('Spins between features, median', spins(sc.medianGap)),
+      row('9 in 10 features come within', spins(sc.gap90)),
+      row('Longest wait', spins(sc.longestGap)),
+    );
+    // One bar per exact number of spins; the x axis is labelled at round values only.
+    const step = [10, 20, 50, 100, 200, 500].find((x) => sc.gapCounts.length / x <= 12) || 1000;
+    drawChart(sc.gapCounts.map((count, i) => ({
+      label: (i + 1) % step === 0 ? String(i + 1) : '',
+      ref: sc.idealCounts[i],
+      bars: [{ className: 's3', value: count, title: `${i + 1} ${i ? 'spins' : 'spin'}: ${count.toLocaleString('en')} features (ideal ${sc.idealCounts[i].toFixed(1)})` }],
+    })), true);
+    return;
+  }
 
   if (state.view === 'wins') {
     // Winning spins by the size of the whole win.
@@ -277,9 +306,13 @@ function showMatrix() {
 }
 
 // Bar chart: groups is [{ label, bars: [{ className, value, title }] }], one group per
-// label on the x axis. The y axis follows state.scale.
-function drawChart(groups) {
-  const axis = yAxis(groups.flatMap((group) => group.bars.map((bar) => bar.value)), state.scale);
+// label on the x axis; a group may carry `ref`, a reference value, and the references
+// are joined into a curve over the bars. The y axis follows state.scale. `dense` packs
+// many groups side by side and shows only the labels that are not empty.
+function drawChart(groups, dense = false) {
+  $('chart').classList.toggle('dense', dense);
+  $('chart-labels').classList.toggle('dense', dense);
+  const axis = yAxis(groups.flatMap((group) => group.bars.map((bar) => bar.value).concat(group.ref > 0 ? [group.ref] : [])), state.scale);
   $('yaxis').replaceChildren(...axis.ticks.map((tick) => {
     const label = document.createElement('span');
     label.textContent = tickText(tick);
@@ -304,11 +337,36 @@ function drawChart(groups) {
     }
     return bars;
   }));
-  $('chart-labels').replaceChildren(...groups.map((group) => {
+  $('chart-labels').replaceChildren(...groups.map((group, i) => {
+    if (dense && !group.label) return null;
     const label = document.createElement('span');
     label.textContent = group.label;
+    if (dense) label.style.left = `${(100 * (i + 0.5)) / groups.length}%`;
     return label;
-  }));
+  }).filter(Boolean));
+  // Reference curve: a line through the reference value of each group, at its centre.
+  if (groups.some((group) => group.ref !== undefined)) {
+    const box = $('chart').getBoundingClientRect();
+    const points = [...$('chart').querySelectorAll('.bars')].map((bars, i) => {
+      const r = bars.getBoundingClientRect();
+      const y = groups[i].ref > 0 || state.scale === 'linear' ? axis.at(groups[i].ref) : null;
+      return y === null ? null : [r.left + r.width / 2 - box.left, box.height * (1 - Math.min(y, 100) / 100)];
+    }).filter(Boolean);
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('class', 'curve');
+    const line = document.createElementNS(ns, 'polyline');
+    line.setAttribute('points', points.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' '));
+    svg.append(line);
+    for (const [x, y] of dense ? [] : points) {
+      const dot = document.createElementNS(ns, 'circle');
+      dot.setAttribute('cx', x.toFixed(1));
+      dot.setAttribute('cy', y.toFixed(1));
+      dot.setAttribute('r', '3');
+      svg.append(dot);
+    }
+    $('chart').append(svg);
+  }
 }
 
 const tickText = (tick) => (tick >= 1 ? tick.toLocaleString('en') : String(Number(tick.toPrecision(3))));
@@ -387,6 +445,7 @@ async function init() {
   for (const button of document.querySelectorAll('.scale-btn')) {
     button.addEventListener('click', () => { state.scale = button.dataset.scale; showMatrix(); });
   }
+  window.addEventListener('resize', showMatrix); // the reference curve is drawn in pixels
   $('apply').addEventListener('click', () => apply());
   $('shuffle').addEventListener('click', () => apply(true));
 

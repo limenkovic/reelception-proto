@@ -167,7 +167,7 @@ function simulateBase(spins, seed = 1) {
   const game = baseGame();
   const least = game.need;
   // bySymbol: symbol -> { 3 | 4 | 5 -> { hits, win } }: line wins by what they paid for (win in bets).
-  const out = { spins, win: 0, winSq: 0, hits: 0, triggers: 0, richSpins: 0, fromRich: 0, twoScatters: 0, biggest: 0, gaps: [], bySymbol: {}, winBuckets: new Array(WIN_EDGES.length + 1).fill(0) };
+  const out = { spins, win: 0, winSq: 0, hits: 0, triggers: 0, richSpins: 0, fromRich: 0, twoScatters: 0, biggest: 0, gaps: [], anticipations: 0, anticipationHits: 0, bySymbol: {}, winBuckets: new Array(WIN_EDGES.length + 1).fill(0) };
   let since = 0;
   for (let i = 0; i < spins; i++) {
     // Base reels or scatter-rich reels, as the server draws them.
@@ -195,6 +195,12 @@ function simulateBase(spins, seed = 1) {
       cell.win += line.payout / bet;
     }
     if (win > out.biggest) out.biggest = win;
+    // Anticipation, as the game shows it: one scatter short of a trigger has landed
+    // before the last reel, so the reels still to come are held back.
+    if (round.scatters.positions.filter(([reel]) => reel < config.REELS - 1).length >= least - 1) {
+      out.anticipations++;
+      if (round.scatters.count >= least) out.anticipationHits++;
+    }
     if (round.scatters.count >= least) out.triggers++;
     else if (round.scatters.count === least - 1) out.twoScatters++;
   }
