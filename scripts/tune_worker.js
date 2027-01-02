@@ -14,7 +14,7 @@ process.once('message', ({ params, baseSpins, features, seed }) => {
   const feature = math.simulateFeatures(features, seed);
   process.send({
     base, // everything simulateBase counts
-    features: { features: feature.features, win: feature.win, winSq: feature.winSq, winP4: feature.winP4, perLevel: feature.perLevel, byTop: feature.byTop, visits: feature.visits, paths: feature.paths, multBuckets: feature.multBuckets, multWinBuckets: feature.multWinBuckets, wildBuckets: feature.wildBuckets, wildWinBuckets: feature.wildWinBuckets, winBuckets: feature.winBuckets, winBucketSums: feature.winBucketSums },
+    features: { features: feature.features, win: feature.win, winSq: feature.winSq, winP4: feature.winP4, perLevel: feature.perLevel, byTop: feature.byTop, visits: feature.visits, paths: feature.paths, fineCounts: feature.fineCounts, fineSums: feature.fineSums, multBuckets: feature.multBuckets, multWinBuckets: feature.multWinBuckets, wildBuckets: feature.wildBuckets, wildWinBuckets: feature.wildWinBuckets, winBuckets: feature.winBuckets, winBucketSums: feature.winBucketSums },
     chance: math.triggerGaps().chance, // exact trigger chance per spin
   });
 });

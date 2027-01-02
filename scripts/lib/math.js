@@ -218,6 +218,11 @@ const MULT_EDGES = [5, 10, 20, 50, 100, 200, 500];
 const WILD_EDGES = [1, 2, 3, 4, 6, 9];
 // Upper ends (inclusive) of the buckets of the win of one free spin, in bets.
 const SPIN_WIN_EDGES = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000];
+// Fine bins of a feature win for percentiles: bin 0 is under 0.01 bets, then 200 bins
+// for every factor of ten up to 100,000 bets. fineEdge(i) is where bin i starts.
+const FINE_BINS = 1402;
+const fineBin = (win) => (win < 0.01 ? 0 : Math.min(FINE_BINS - 1, 1 + Math.floor(Math.log10(win / 0.01) * 200)));
+const fineEdge = (bin) => (bin <= 0 ? 0 : 0.01 * 10 ** ((bin - 1) / 200));
 // Edges of the feature win buckets, in bets.
 const FEATURE_EDGES = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000];
 
@@ -241,6 +246,9 @@ function simulateFeatures(features, seed = 1) {
   // Features by the size of the whole win: under 1 bet, 1 to 2, ... (FEATURE_EDGES).
   out.winBuckets = new Array(FEATURE_EDGES.length + 1).fill(0);
   out.winBucketSums = new Array(FEATURE_EDGES.length + 1).fill(0);
+  // The same in fine steps (fineBin), for percentiles: features and their win per bin.
+  out.fineCounts = new Array(FINE_BINS).fill(0);
+  out.fineSums = new Array(FINE_BINS).fill(0);
   // Winning free spins per level, grouped two ways: by the multiplier applied (bucket 0
   // is no multiplier, x1, then up to each of MULT_EDGES, then above the last) and by
   // the win of the spin in bets (up to each of SPIN_WIN_EDGES, then above). Per bucket:
@@ -335,6 +343,8 @@ function simulateFeatures(features, seed = 1) {
       if (win >= out.bands[b][0]) { out.bands[b][1]++; break; }
     }
     wins[i] = win;
+    out.fineCounts[fineBin(win)]++;
+    out.fineSums[fineBin(win)] += win;
     const bucket = FEATURE_EDGES.findIndex((edge) => win < edge);
     out.winBuckets[bucket < 0 ? FEATURE_EDGES.length : bucket]++;
     out.winBucketSums[bucket < 0 ? FEATURE_EDGES.length : bucket] += win;
@@ -362,7 +372,7 @@ function simulateFeatures(features, seed = 1) {
   return out;
 }
 
-module.exports = { FEATURE_EDGES, MULT_EDGES, WILD_EDGES, SPIN_WIN_EDGES,
+module.exports = { FEATURE_EDGES, fineEdge, MULT_EDGES, WILD_EDGES, SPIN_WIN_EDGES,
   seededRng, expectedInView, chanceInView, scatterCountChances, naturalTriggerChances, triggerGaps, triggerChances, baseReturn,
   lineReturn, spinHitRate, simulateBase, WIN_EDGES, simulateFeatures,
 };

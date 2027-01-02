@@ -21,7 +21,7 @@ const os = require('os');
 const { fork } = require('child_process');
 const config = require('./game/config');
 const { buildSet } = require('../scripts/lib/strips');
-const { WIN_EDGES, FEATURE_EDGES, MULT_EDGES, WILD_EDGES, SPIN_WIN_EDGES } = require('../scripts/lib/math');
+const { fineEdge, WIN_EDGES, FEATURE_EDGES, MULT_EDGES, WILD_EDGES, SPIN_WIN_EDGES } = require('../scripts/lib/math');
 
 const SAVE_DIR = path.join(__dirname, '..', 'data', 'tuning');
 const WORKER = path.join(__dirname, '..', 'scripts', 'tune_worker.js');
@@ -368,6 +368,22 @@ function combine(parts) {
       return [count, { hitRate: cell.hits / base.spins, rtp: cell.win / base.spins }];
     }))])),
     averageFeature, // in bets
+    // The 70th percentile of the feature win and what the features above it (the top
+    // 30%) pay: { percentile, value (bets), topAverage (bets), topRtp, topShare (of the
+    // free spins RTP) }. Read off fine bins, so the value is good to about 1%.
+    featureTop: (() => {
+      const counts = addLists((p) => p.features.fineCounts);
+      const sums = addLists((p) => p.features.fineSums);
+      const percentile = 0.7;
+      const target = percentile * nF;
+      let below = 0;
+      let bin = 0;
+      while (bin < counts.length - 1 && below + counts[bin] < target) below += counts[bin++];
+      const part = counts[bin] ? (target - below) / counts[bin] : 0; // of the bin that lies under the percentile
+      const value = fineEdge(bin) + part * (fineEdge(bin + 1) - fineEdge(bin));
+      const top = sums.slice(bin + 1).reduce((a, b) => a + b, 0) + (1 - part) * sums[bin];
+      return { percentile, value, topAverage: top / ((1 - percentile) * nF), topRtp: (top / nF) * triggerChance, topShare: features.win ? top / features.win : 0 };
+    })(),
     // Features by the size of the whole feature win, in bets: [{ from, to, features }],
     // from inclusive, to exclusive (null = no upper end);
     // rtp is what the features of that size return, as a share of the bet.

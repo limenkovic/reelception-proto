@@ -514,7 +514,7 @@ function showMatrix() {
 
   if (state.view === 'fs' && state.fsView === 'wins') {
     // Features by the size of the whole feature win.
-    $('matrix-hint').textContent = 'Free spins: how many features paid a total win of this size, in bets. The RTP column is what the features of that size return.';
+    $('matrix-hint').textContent = 'Free spins: how many features paid a total win of this size, in bets. The RTP column is what the features of that size return. The 70th percentile is the win that 70% of features stay under; the row below it is what the other 30% pay.';
     $('chart-axis').textContent = 'Features, by total win';
     head('Feature win, x bet', 'Features', 'Share of features', '1 in x features', 'RTP');
     if (!stats) return;
@@ -523,6 +523,8 @@ function showMatrix() {
     $('matrix').replaceChildren(
       ...stats.featureWins.map((b) => row(range(b), b.features.toLocaleString('en'), pct(b.features / total), oneIn(b.features / total), pct(b.rtp))),
       row('Average feature', `${stats.averageFeature.toFixed(1)} x bet`, '', '', pct(stats.rtp.freeSpins)),
+      row(`${Math.round(100 * stats.featureTop.percentile)}th percentile`, `${stats.featureTop.value.toFixed(1)} x bet`, '', '', ''),
+      row(`Top ${Math.round(100 * (1 - stats.featureTop.percentile))}% of features pay`, `${stats.featureTop.topAverage.toFixed(1)} x bet on average`, `${pct(stats.featureTop.topShare, 1)} of the RTP`, '', pct(stats.featureTop.topRtp)),
     );
     drawChart(stats.featureWins.map((b) => ({
       label: b.to === null ? `≥${b.from.toLocaleString('en')}` : `<${b.to.toLocaleString('en')}`,
