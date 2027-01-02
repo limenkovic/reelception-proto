@@ -71,7 +71,7 @@ const el = {
 const state = {
   auto: false, // autoplay is on
   turbo: localStorage.getItem(TURBO_KEY) === '1', // every spin lands as if fast-stopped; anticipation stays
-  autoCount: 0, // spins autoplay has started since it was switched on
+  autoCount: 0, // spins autoplay has started since it was switched on or free spins last started
   autoRunning: false,
   config: null,
   sessionId: null,
@@ -978,6 +978,7 @@ async function spin(showAll = false, buy = null) {
       await shown;
       await showScatters(result.scatters);
       clearHighlights();
+      state.autoCount = 0; // the autoplay counter starts again with every feature
       state.freeSpins = result.freeSpins;
       syncLocks(result.freeSpins);
       el.win.textContent = money(0);

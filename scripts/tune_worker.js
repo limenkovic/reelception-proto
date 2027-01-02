@@ -11,22 +11,12 @@ const math = require('./lib/math');
 const BASE_SPINS = 1000000;
 const FEATURES = 100000;
 
-// Scatters in the base game: anticipations, the gaps between features, and how many
-// features a chunk of base spins holds. chunks.counts[n] is the number of chunks with n
-// features and chunks.ideal[n] what a fixed chance per spin (the exact trigger chance,
-// every spin independent) gives for the same number of chunks: a binomial distribution.
+// Scatters in the base game: anticipations and the gaps between features. triggerAt
+// lists the spins that started a feature and chance is the exact trigger chance per
+// spin; the page counts features per chunk of spins from these, for any chunk size.
 function scatterStats(base) {
   const gaps = base.gaps; // sorted
   const chance = math.triggerGaps().chance;
-  const size = base.chunk;
-  const counts = Array.from(base.chunkFeatures, (n) => n || 0);
-  const total = counts.reduce((a, b) => a + b, 0);
-  const ideal = [];
-  let p = (1 - chance) ** size; // chance of no feature in a chunk
-  for (let n = 0; n < Math.max(counts.length, 1); n++) {
-    ideal.push(total * p);
-    p *= ((size - n) / (n + 1)) * (chance / (1 - chance));
-  }
   const at = (x) => (gaps.length ? gaps[Math.min(gaps.length - 1, Math.floor(x * gaps.length))] : null);
   return {
     features: base.triggers,
@@ -37,7 +27,8 @@ function scatterStats(base) {
     medianGap: at(0.5),
     gap90: at(0.9),
     longestGap: gaps.length ? gaps[gaps.length - 1] : null,
-    chunks: { size, total, counts, ideal },
+    triggerAt: base.triggerAt,
+    chance,
   };
 }
 

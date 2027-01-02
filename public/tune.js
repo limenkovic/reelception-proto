@@ -16,6 +16,7 @@ const state = {
   stats: null, // the stats on screen
   view: 'hit', // which matrix the right side shows: hit | rtp
   scale: 'log', // y axis of the chart: log | linear
+  chunk: 200, // scatter chart: base spins per chunk
   inputs: {}, // symbol -> { count -> input }
   // Base reel sets as edited: [{ id, name, weight, seed, counts: [{ symbol: n } per reel] }].
   // seed null = the strips the game has now.
@@ -240,10 +241,11 @@ function showMatrix() {
   const stats = state.stats;
   $('legend').hidden = state.view === 'wins' || state.view === 'scatter';
   $('legend-scatter').hidden = state.view !== 'scatter';
+  $('chunk-pick').hidden = state.view !== 'scatter';
 
   if (state.view === 'scatter') {
     $('matrix-hint').textContent = 'Base game scatters. An anticipation is a spin where two scatters have landed before the last reel, so the remaining reels are held back. The chart splits the base game into chunks of spins and counts the free spins wins in each.';
-    $('chart-axis').textContent = stats ? `Chunks of ${stats.baseScatter.chunks.size} base game spins in a row, by the number of free spins wins in the chunk` : '';
+    $('chart-axis').textContent = stats ? `${Math.floor(stats.sample.baseSpins / state.chunk).toLocaleString('en')} chunks of ${state.chunk.toLocaleString('en')} base game spins in a row, by the number of free spins wins in the chunk` : '';
     head('Measure', 'Value');
     if (!stats) return;
     const sc = stats.baseScatter;
@@ -260,11 +262,12 @@ function showMatrix() {
       row('Longest wait', spins(sc.longestGap)),
     );
     // One bar per number of features in a chunk of base spins.
-    drawChart(sc.chunks.counts.map((count, n) => ({
-      label: String(n),
-      ref: sc.chunks.ideal[n],
-      bars: [{ className: 's3', value: count, title: `${n} free spins ${n === 1 ? 'win' : 'wins'}: ${count.toLocaleString('en')} chunks, ${pct(count / sc.chunks.total)} (ideal ${sc.chunks.ideal[n].toFixed(0)})` }],
-    })));
+    const chunks = chunkCounts(sc.triggerAt, stats.sample.baseSpins, state.chunk, sc.chance);
+    drawChart(chunks.bars.map(({ n, count, ideal }) => ({
+      label: chunks.bars.length <= 40 || n % chunks.step === 0 ? String(n) : '',
+      ref: ideal,
+      bars: [{ className: 's3', value: count, title: `${n} free spins ${n === 1 ? 'win' : 'wins'}: ${count.toLocaleString('en')} chunks, ${pct(count / chunks.total)} (ideal ${ideal.toFixed(0)})` }],
+    })), chunks.bars.length > 40);
     return;
   }
 
@@ -302,6 +305,34 @@ function showMatrix() {
       return { className: `s${count}`, value: 100 * x, title: `${name} x${count}: ${hit ? `${(100 * x).toFixed(3)} per 100 spins (${oneIn(x)})` : pct(x, 3)}` };
     }),
   })));
+}
+
+// Splits `spins` base spins into chunks of `size` in a row and counts the chunks by how
+// many features they hold (triggerAt lists the spins that started one). `ideal` is what
+// a fixed `chance` per spin gives for the same number of chunks: a binomial
+// distribution. Returns the bars from the fewest to the most features worth showing.
+function chunkCounts(triggerAt, spins, size, chance) {
+  const total = Math.floor(spins / size);
+  const perChunk = new Array(total).fill(0);
+  for (const spin of triggerAt) if (spin < total * size) perChunk[Math.floor(spin / size)]++;
+  const counts = [];
+  for (const n of perChunk) counts[n] = (counts[n] || 0) + 1;
+  // Binomial in logs, so that large chunks do not underflow.
+  const logIdeal = (n) => {
+    let log = n * Math.log(chance) + (size - n) * Math.log(1 - chance);
+    for (let i = 0; i < n; i++) log += Math.log((size - i) / (i + 1));
+    return log;
+  };
+  const bars = [];
+  for (let n = 0; n <= Math.min(size, counts.length + 50); n++) {
+    const ideal = total * Math.exp(logIdeal(n));
+    bars.push({ n, count: counts[n] || 0, ideal });
+  }
+  const shown = (bar) => bar.count > 0 || bar.ideal >= 0.5;
+  const from = bars.findIndex(shown);
+  const to = bars.length - [...bars].reverse().findIndex(shown);
+  const kept = from < 0 ? bars.slice(0, 1) : bars.slice(from, to);
+  return { total, bars: kept, step: [5, 10, 20, 50, 100].find((x) => kept.length / x <= 12) || 200 };
 }
 
 // Bar chart: groups is [{ label, bars: [{ className, value, title }] }], one group per
@@ -444,6 +475,13 @@ async function init() {
   for (const button of document.querySelectorAll('.scale-btn')) {
     button.addEventListener('click', () => { state.scale = button.dataset.scale; showMatrix(); });
   }
+  $('chunk').value = state.chunk;
+  $('chunk').addEventListener('input', () => {
+    const size = Number($('chunk').value);
+    const ok = Number.isInteger(size) && size >= 10 && size <= 20000;
+    $('chunk').classList.toggle('bad', !ok);
+    if (ok) { state.chunk = size; showMatrix(); }
+  });
   window.addEventListener('resize', showMatrix); // the reference curve is drawn in pixels
   $('apply').addEventListener('click', () => apply());
   $('shuffle').addEventListener('click', () => apply(true));

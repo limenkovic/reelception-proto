@@ -83,7 +83,11 @@ button.stat-tab.current { color: var(--text); border-bottom-color: var(--accent)
 .matrix { max-width: 620px; }
 .matrix td { padding: 5px 6px; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
 .stats.running .matrix td.num, .stats.running .chart { opacity: 0.35; }
-.chart-head { display: flex; align-items: center; justify-content: space-between; margin-top: 22px; font-size: 12px; color: var(--dim); }
+.chunk-pick { margin-left: auto; margin-right: 14px; white-space: nowrap; }
+.chunk-pick[hidden] { display: none; }
+.chunk-pick input { width: 84px; text-align: right; padding: 4px 8px; }
+.chunk-pick input.bad { border-color: var(--bad); }
+.chart-head { display: flex; align-items: center; gap: 10px; justify-content: space-between; margin-top: 22px; font-size: 12px; color: var(--dim); }
 .scale-btn { padding: 4px 10px; font-size: 12px; border-radius: 0; color: var(--dim); }
 .scale-btn:first-child { border-radius: 6px 0 0 6px; }
 .scale-btn:last-child { border-radius: 0 6px 6px 0; margin-left: -1px; }
