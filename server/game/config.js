@@ -56,8 +56,8 @@ const PAYTABLE = {
 // on level 1, x5 to x20 on level 2, x10 to x100 on level 3.
 const MULTIPLIER_VALUES = {
   1: [[2, 900], [3, 600], [4, 250], [5, 150], [8, 60], [10, 30]],
-  2: [[5, 150], [8, 60], [10, 30], [15, 8], [20, 4]],
-  3: [[10, 30], [15, 8], [20, 4], [25, 2], [50, 1], [75, 1], [100, 1]],
+  2: [[5, 250], [8, 30], [10, 10], [15, 2], [20, 1]],
+  3: [[10, 170], [15, 18], [20, 6], [25, 3], [50, 1], [75, 1], [100, 1]],
 };
 
 // Each payline is the row index (0 = top) to read on each of the 5 reels.
@@ -133,11 +133,12 @@ const FREE_SPINS = {
 };
 
 // Buy bonus: pay `price` bets for a spin that lands exactly `scatters` scatters and so
-// starts free spins with the spins that number gives. Prices are placeholders.
+// starts free spins with the spins that number gives. Prices are the average payout
+// divided by 0.95, so each option returns about 95%.
 const BUY_BONUS = [
-  { id: 1, scatters: 3, price: 55 },
-  { id: 2, scatters: 4, price: 150 },
-  { id: 3, scatters: 5, price: 200 },
+  { id: 1, scatters: 3, price: 56.5 },
+  { id: 2, scatters: 4, price: 78 },
+  { id: 3, scatters: 5, price: 101 },
 ];
 
 // Game modes: the base game and the three free spins levels (backgrounds, music, and

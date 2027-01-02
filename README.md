@@ -115,8 +115,8 @@ saved set `pt1`, copied into `server/game/config.js`.
 
 ## Buy bonus
 
-The Buy bonus button opens three cards: buy 3, 4 or 5 scatters (100, 150 and 200 bets;
-placeholder prices). Buying plays one spin on the previous base background that lands
+The Buy bonus button opens three cards: buy 3, 4 or 5 scatters (56.5, 78 and 101 bets;
+the average payout divided by 0.95). Buying plays one spin on the previous base background that lands
 exactly that many scatters, so the feature starts with the spins that number gives. No
 level is guaranteed.
 
