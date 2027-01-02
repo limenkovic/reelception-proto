@@ -9,8 +9,8 @@ const path = require('path');
 const FILE = path.join(__dirname, '..', '..', 'server', 'game', 'reelsets.js');
 
 const TITLES = {
-  base: 'Base game. No multiplier symbols. One scatter (SILVER) per reel.',
-  baseRich: 'Base game, scatter-rich: the base reels with five scatters each (see RICH_REELS in the config).',
+  base: 'Base game. No multiplier symbols. Few scatters (SILVER).',
+  baseRich: 'Base game, scatter-rich: the base reels with more scatters on reels 1 to 4 (see RICH_REELS in the config).',
   fs1: 'Free spins level 1. The diamond R on reel 5 opens level 2.',
   fs2: 'Free spins level 2. The emerald R on reel 5 opens level 3.',
   fs3: 'Free spins level 3. No R.',

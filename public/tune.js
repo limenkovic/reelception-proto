@@ -242,8 +242,8 @@ function showMatrix() {
   $('legend-scatter').hidden = state.view !== 'scatter';
 
   if (state.view === 'scatter') {
-    $('matrix-hint').textContent = 'Base game scatters. An anticipation is a spin where two scatters have landed before the last reel, so the remaining reels are held back. The chart shows how many paid spins pass between two features.';
-    $('chart-axis').textContent = 'Occurrences, by the exact number of spins between two free spins (the longest 1% of waits are cut off)';
+    $('matrix-hint').textContent = 'Base game scatters. An anticipation is a spin where two scatters have landed before the last reel, so the remaining reels are held back. The chart splits the base game into chunks of spins and counts the free spins wins in each.';
+    $('chart-axis').textContent = stats ? `Chunks of ${stats.baseScatter.chunks.size} base game spins in a row, by the number of free spins wins in the chunk` : '';
     head('Measure', 'Value');
     if (!stats) return;
     const sc = stats.baseScatter;
@@ -259,13 +259,12 @@ function showMatrix() {
       row('9 in 10 features come within', spins(sc.gap90)),
       row('Longest wait', spins(sc.longestGap)),
     );
-    // One bar per exact number of spins; the x axis is labelled at round values only.
-    const step = [10, 20, 50, 100, 200, 500].find((x) => sc.gapCounts.length / x <= 12) || 1000;
-    drawChart(sc.gapCounts.map((count, i) => ({
-      label: (i + 1) % step === 0 ? String(i + 1) : '',
-      ref: sc.idealCounts[i],
-      bars: [{ className: 's3', value: count, title: `${i + 1} ${i ? 'spins' : 'spin'}: ${count.toLocaleString('en')} features (ideal ${sc.idealCounts[i].toFixed(1)})` }],
-    })), true);
+    // One bar per number of features in a chunk of base spins.
+    drawChart(sc.chunks.counts.map((count, n) => ({
+      label: String(n),
+      ref: sc.chunks.ideal[n],
+      bars: [{ className: 's3', value: count, title: `${n} free spins ${n === 1 ? 'win' : 'wins'}: ${count.toLocaleString('en')} chunks, ${pct(count / sc.chunks.total)} (ideal ${sc.chunks.ideal[n].toFixed(0)})` }],
+    })));
     return;
   }
 

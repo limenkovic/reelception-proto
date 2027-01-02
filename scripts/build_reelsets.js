@@ -24,10 +24,14 @@ const reels = (make) => [0, 1, 2, 3, 4].map(make);
 // Base game: the symbols step down evenly from the lowest paying to the highest, so
 // every symbol is a little rarer than the one before it (also where two pay the same)
 // and the portraits come up often enough to matter. Wilds are the main dial for the
-// line return. One scatter per reel makes a natural trigger rare; the scatter-rich
-// copy (five per reel) brings most of the features.
+// line return. The ordinary set carries few scatters, so a natural trigger is rare; the
+// scatter-rich copy brings most of the features. Scatters sit mostly on reels 2 to 4
+// and hardly on reel 5: two of them land before the last reel often (anticipation),
+// while the third stays rare, about six anticipations for every feature.
 const BASE = { J: 11, Q: 10, K: 9, A: 8, SOLDIER: 7, ARCHITECT: 6, HACKER: 5, BOSS: 4, AGENT: 3 };
 const BASE_WILDS = [3, 4, 4, 3, 2];
+const BASE_SCATTERS = [1, 1, 2, 2, 1];
+const RICH_SCATTERS = [4, 6, 6, 6, 1];
 const baseReel = (i, scatters) => ({ ...BASE, WILD: BASE_WILDS[i], SILVER: scatters });
 
 // Free spins: the first three reels are packed with J and Q, so small wins come up
@@ -42,8 +46,8 @@ const level = (wilds, cash, opener) => reels((i) => ({
 }));
 
 const DESIGN = {
-  base: reels((i) => baseReel(i, 1)),
-  baseRich: reels((i) => baseReel(i, 5)),
+  base: reels((i) => baseReel(i, BASE_SCATTERS[i])),
+  baseRich: reels((i) => baseReel(i, RICH_SCATTERS[i])),
   fs1: level([1, 2, 3, 3, 3], 3, 'DIAMOND'),
   fs2: level([3, 3, 3, 3, 3], 3, 'EMERALD'),
   fs3: level([4, 4, 4, 4, 4], 4, null),

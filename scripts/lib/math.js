@@ -161,14 +161,17 @@ function spinHitRate(strips, spins = 200000, seed = 3) {
 // bucket at the end holds everything larger.
 const WIN_EDGES = [0.2, 0.5, 1, 2, 3, 5, 10, 20, 50, 100, 200, 500];
 
+const CHUNK = 100; // base spins per chunk, for the count of features per chunk
+
 function simulateBase(spins, seed = 1) {
   const rng = seededRng(seed);
   const bet = PAYLINES.length * 10;
   const game = baseGame();
   const least = game.need;
   // bySymbol: symbol -> { 3 | 4 | 5 -> { hits, win } }: line wins by what they paid for (win in bets).
-  const out = { spins, win: 0, winSq: 0, hits: 0, triggers: 0, richSpins: 0, fromRich: 0, twoScatters: 0, biggest: 0, gaps: [], anticipations: 0, anticipationHits: 0, bySymbol: {}, winBuckets: new Array(WIN_EDGES.length + 1).fill(0) };
+  const out = { spins, win: 0, winSq: 0, hits: 0, triggers: 0, richSpins: 0, fromRich: 0, twoScatters: 0, biggest: 0, gaps: [], chunk: CHUNK, chunkFeatures: [], anticipations: 0, anticipationHits: 0, bySymbol: {}, winBuckets: new Array(WIN_EDGES.length + 1).fill(0) };
   let since = 0;
+  let inChunk = 0;
   for (let i = 0; i < spins; i++) {
     // Base reels or scatter-rich reels, as the server draws them.
     since++;
@@ -201,6 +204,10 @@ function simulateBase(spins, seed = 1) {
       out.anticipations++;
       if (round.scatters.count >= least) out.anticipationHits++;
     }
+    // chunkFeatures[n] = chunks of CHUNK spins in a row that started n features.
+    if (i % CHUNK === 0) inChunk = 0;
+    if (round.scatters.count >= least) inChunk++;
+    if (i % CHUNK === CHUNK - 1) out.chunkFeatures[inChunk] = (out.chunkFeatures[inChunk] || 0) + 1;
     if (round.scatters.count >= least) out.triggers++;
     else if (round.scatters.count === least - 1) out.twoScatters++;
   }
