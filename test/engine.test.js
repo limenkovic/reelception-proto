@@ -91,7 +91,7 @@ test('scatters pay nothing on a line and wilds do not stand in for them', () => 
 });
 
 test('there is a reel set of five reels for each of the four modes, plus the scatter-rich base set', () => {
-  assert.deepEqual(Object.keys(config.REEL_SETS).sort(), [...config.MODES, 'baseRich'].sort());
+  assert.deepEqual(Object.keys(config.REEL_SETS).sort(), [...config.MODES, 'baseRich', 'baseStacked'].sort());
   for (const mode of Object.keys(config.REEL_SETS)) {
     assert.equal(config.REEL_SETS[mode].length, config.REELS, mode);
     for (const strip of config.REEL_SETS[mode]) assert.ok(strip.length >= config.ROWS, mode);

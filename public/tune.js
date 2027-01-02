@@ -17,6 +17,9 @@ const state = {
   view: 'hit', // which matrix the right side shows: hit | rtp
   scale: 'log', // y axis of the chart: log | linear
   chunk: 200, // scatter chart: base spins per chunk
+  machine: null, // { cores, defaultCores, sizes, defaultSize } of the server
+  sim: { cores: 1, baseSpins: 1e6 }, // how the simulation runs, see the settings dialog
+  winsView: 'size', // cumulative tab: winning spins by win size or by winning lines (size | lines)
   inputs: {}, // symbol -> { count -> input }
   // Base reel sets as edited: [{ id, name, weight, seed, counts: [{ symbol: n } per reel] }].
   // seed null = the strips the game has now.
@@ -221,14 +224,27 @@ function showStats(stats) {
   $('hit').textContent = pct(stats.baseHitRate);
   $('volatility').textContent = stats.volatility;
   $('sd').textContent = `${stats.sd.toFixed(1)} x bet`;
-  $('sample').textContent = `Simulated on ${stats.sample.baseSpins.toLocaleString('en')} base game spins and ${stats.sample.features.toLocaleString('en')} free spins features, in ${stats.seconds.toFixed(1)} s. Free spins RTP is the average feature (${stats.averageFeature.toFixed(1)} x bet) times how often one starts.`;
+  // Hovering a headline figure shows its 95% confidence interval.
+  const tip = (id, text) => { $(id).closest('.stat').title = text; };
+  const range = (pair, show) => (pair ? `95% confidence interval: ${show(pair[0])} to ${show(pair[1])}` : '');
+  tip('rtp-total', range(stats.ci.total, pct));
+  tip('rtp-base', range(stats.ci.base, pct));
+  tip('rtp-fs', range(stats.ci.freeSpins, pct));
+  tip('fs-every', range(stats.ci.freeSpinsEvery, (x) => `${x.toFixed(1)} spins`));
+  tip('hit', range(stats.ci.baseHitRate, pct));
+  const sdRange = range(stats.ci.sd, (x) => `${x.toFixed(1)} x bet`);
+  tip('sd', `${sdRange} (approximate). Standard deviation of one paid round (the spin plus any free spins it starts), in bets.`);
+  tip('volatility', `SD ${sdRange.slice(4)}. Bands by the standard deviation per spin: low under 5, medium 5 to 10, high 10 to 15, very high above 15. Rough bands in common use; there is no official scale.`);
+  $('sample').textContent = `Simulated on ${stats.sample.baseSpins.toLocaleString('en')} base game spins and ${stats.sample.features.toLocaleString('en')} free spins features, on ${stats.sample.cores} ${stats.sample.cores === 1 ? 'core' : 'cores'} in ${stats.seconds.toFixed(1)} s. Free spins RTP is the average feature (${stats.averageFeature.toFixed(1)} x bet) times how often one starts.`;
   showMatrix();
 }
 
 // The table of the active view and its chart underneath.
 function showMatrix() {
   for (const tab of document.querySelectorAll('.stat-tab')) tab.classList.toggle('current', tab.dataset.view === state.view);
-  for (const button of document.querySelectorAll('.scale-btn')) button.classList.toggle('current', button.dataset.scale === state.scale);
+  for (const button of document.querySelectorAll('[data-scale]')) button.classList.toggle('current', button.dataset.scale === state.scale);
+  for (const button of document.querySelectorAll('.wins-btn')) button.classList.toggle('current', button.dataset.wins === state.winsView);
+  $('wins-pick').hidden = state.view !== 'wins';
   const head = (...titles) => $('matrix-head').replaceChildren(...titles.map((title, i) => {
     const th = document.createElement('th');
     if (i) th.className = 'num';
@@ -270,6 +286,25 @@ function showMatrix() {
       ref: ideal,
       bars: [{ className: 's3', value: count, title: `${n} free spins ${n === 1 ? 'win' : 'wins'}: ${count.toLocaleString('en')} chunks, ${pct(count / chunks.total)} (ideal ${ideal.toFixed(0)})` }],
     })), chunks.bars.length > 40);
+    return;
+  }
+
+  if (state.view === 'wins' && state.winsView === 'lines') {
+    // Winning spins by the number of lines that paid.
+    $('matrix-hint').textContent = 'Base game, winning spins only: how many lines paid on the spin.';
+    $('chart-axis').textContent = 'Winning spins, by the number of winning lines';
+    head('Winning lines', 'Spins', 'Share of winning spins', '1 in x spins');
+    if (!stats) return;
+    const total = stats.baseLines.reduce((sum, b) => sum + b.spins, 0);
+    const average = total ? stats.baseLines.reduce((sum, b) => sum + b.lines * b.spins, 0) / total : 0;
+    $('matrix').replaceChildren(
+      ...stats.baseLines.map((b) => row(String(b.lines), b.spins.toLocaleString('en'), total ? pct(b.spins / total) : '–', oneIn(b.spins / stats.sample.baseSpins))),
+      row('Average', average.toFixed(2), '', ''),
+    );
+    drawChart(stats.baseLines.map((b) => ({
+      label: String(b.lines),
+      bars: [{ className: 's3', value: b.spins, title: `${b.lines} ${b.lines === 1 ? 'line' : 'lines'}: ${b.spins.toLocaleString('en')} spins` }],
+    })));
     return;
   }
 
@@ -425,6 +460,39 @@ function yAxis(values, scale) {
   return { ticks, at: (v) => (100 * v) / top };
 }
 
+// Simulation settings: cores and sample size, kept in this browser.
+const SIM_KEY = 'reelception.tune.sim';
+function setupSettings(machine) {
+  state.machine = machine;
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(SIM_KEY)) || {}; } catch (err) { /* defaults */ }
+  const okCores = (n) => Number.isInteger(n) && n >= 1 && n <= machine.cores;
+  state.sim = {
+    cores: okCores(saved.cores) ? saved.cores : machine.defaultCores,
+    baseSpins: machine.sizes.includes(saved.baseSpins) ? saved.baseSpins : machine.defaultSize,
+  };
+  $('sim-cores').max = machine.cores;
+  $('sim-cores').value = state.sim.cores;
+  $('sim-size').replaceChildren(...machine.sizes.map((size) => new Option(`${size / 1e6}M`, size)));
+  $('sim-size').value = state.sim.baseSpins;
+  const note = () => {
+    $('sim-note').textContent = `This machine has ${machine.cores} cores; the default is half of them. Free spins are simulated on a tenth of the sample: ${(state.sim.baseSpins / 10).toLocaleString('en')} features. The settings apply from the next Apply.`;
+  };
+  const read = () => {
+    const cores = Number($('sim-cores').value);
+    $('sim-cores').classList.toggle('bad', !okCores(cores));
+    if (okCores(cores)) state.sim.cores = cores;
+    state.sim.baseSpins = Number($('sim-size').value);
+    localStorage.setItem(SIM_KEY, JSON.stringify(state.sim));
+    note();
+  };
+  $('sim-cores').addEventListener('input', read);
+  $('sim-size').addEventListener('change', read);
+  $('gear').addEventListener('click', () => $('settings').showModal());
+  $('settings-close').addEventListener('click', () => $('settings').close());
+  note();
+}
+
 const newSeed = () => 1 + Math.floor(Math.random() * 1e9);
 
 // Runs the simulation. A reel set whose counts changed since the last run gets a new
@@ -441,7 +509,7 @@ async function apply(shuffleAll = false) {
   document.querySelector('.stats').classList.add('running');
   setStatus('Simulating…');
   try {
-    showStats(await api('/api/tune/simulate', params));
+    showStats(await api('/api/tune/simulate', { ...params, sim: state.sim }));
     state.applied = params;
     markChanges();
     setStatus('');
@@ -459,6 +527,7 @@ async function init() {
   const data = await api('/api/tune/state');
   state.symbols = data.symbols;
   state.reelSymbols = data.reelSymbols;
+  setupSettings(data.machine);
   buildPaytable();
   showParams(data.live);
   showSaved(data.saved);
@@ -474,8 +543,11 @@ async function init() {
   for (const tab of document.querySelectorAll('.stat-tab')) {
     tab.addEventListener('click', () => { state.view = tab.dataset.view; showMatrix(); });
   }
-  for (const button of document.querySelectorAll('.scale-btn')) {
+  for (const button of document.querySelectorAll('[data-scale]')) {
     button.addEventListener('click', () => { state.scale = button.dataset.scale; showMatrix(); });
+  }
+  for (const button of document.querySelectorAll('.wins-btn')) {
+    button.addEventListener('click', () => { state.winsView = button.dataset.wins; showMatrix(); });
   }
   $('chunk').value = state.chunk;
   $('chunk').addEventListener('input', () => {

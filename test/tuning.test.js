@@ -35,10 +35,11 @@ test('base reels: new counts or a seed rebuild the strips, weights set how often
   params.baseReels[0].counts[0].WILD += 3;
   params.baseReels[0].weight = 3;
   params.baseReels[1].weight = 1;
+  params.baseReels[2].weight = 0;
   tuning.push(tuning.cleanParams(params));
   assert.equal(config.REEL_SETS.base, strips); // rewritten in place
   assert.equal(strips[0].length, old[0].length + 3);
-  assert.equal(config.RICH_REELS.chance, 0.25);
+  assert.equal(config.baseReels()[1].chance, 0.25);
   assert.deepEqual(tuning.liveParams().baseReels[0].counts, params.baseReels[0].counts);
   // A seed alone shuffles: same symbols, another order.
   const shuffled = JSON.parse(JSON.stringify(before));
@@ -52,7 +53,7 @@ test('base reels: new counts or a seed rebuild the strips, weights set how often
     }
   }
   old.forEach((strip, reel) => strips[reel].splice(0, strips[reel].length, ...strip));
-  config.RICH_REELS.chance = before.baseReels[1].weight / 100;
+  before.baseReels.forEach((set, i) => { config.BASE_REELS[i].weight = set.weight; });
 });
 
 test('a set saved with only a paytable still loads, on the live spins and reels', () => {
@@ -62,4 +63,23 @@ test('a set saved with only a paytable still loads, on the live spins and reels'
   const bad = tuning.liveParams();
   bad.baseReels[0].counts[0][config.SCATTER] = 60; // no room to space them
   assert.equal(tuning.cleanParams(bad), null);
+});
+
+test('the stacked reel set keeps its symbols in stacks when it is rebuilt', () => {
+  const before = tuning.liveParams();
+  const strips = config.REEL_SETS.baseStacked;
+  const old = strips.map((strip) => strip.slice());
+  const params = JSON.parse(JSON.stringify(before));
+  params.baseReels[2].seed = 4242;
+  tuning.push(tuning.cleanParams(params));
+  for (const strip of strips) {
+    // Runs of one symbol, read around the strip: most are exactly three long.
+    const runs = [];
+    strip.forEach((symbol, i) => { if (i && symbol === strip[i - 1]) runs[runs.length - 1]++; else runs.push(1); });
+    assert.ok(runs.filter((n) => n === 3).length >= runs.length / 2, runs.join(','));
+    for (let stop = 0; stop < strip.length; stop++) {
+      assert.ok([0, 1, 2].filter((row) => strip[(stop + row) % strip.length] === config.SCATTER).length <= 1);
+    }
+  }
+  old.forEach((strip, reel) => strips[reel].splice(0, strips[reel].length, ...strip));
 });

@@ -84,12 +84,36 @@ const START_BALANCE = 100000;
 // to. When the free spins reach the cap they pay up to it and end at once.
 const MAX_WIN = 20000;
 
-// Scatter-rich base reels. Every base spin is an independent draw: with chance
-// RICH_REELS.chance it is drawn from REEL_SETS.baseRich, otherwise from the ordinary
-// base reels, whatever happened before. The ordinary reels carry few scatters, so
-// they rarely trigger; the rich reels bring most of the features and, more often,
-// two scatters and the anticipation that goes with them.
-const RICH_REELS = { chance: 0.1829 };
+// Base game reel sets. Every base spin is an independent draw: it is played on one of
+// these sets, picked with a chance in proportion to its weight, whatever happened
+// before. The strips are REEL_SETS[id].
+//   base         the ordinary reels: few scatters, so they rarely trigger
+//   baseRich     more scatters: brings most of the features and, more often, two
+//                scatters and the anticipation that goes with them
+//   baseStacked  symbols in stacks of `stack` (a full reel of one symbol), for wins on
+//                many lines at once
+const BASE_REELS = [
+  { id: 'base', name: 'Base reels', weight: 63.83 },
+  { id: 'baseRich', name: 'Scatter-rich reels', weight: 17.73 },
+  { id: 'baseStacked', name: 'Stacked reels', weight: 18.44, stack: 3 },
+];
+
+// The reel sets with the chance of each, [{ id, name, strips, chance }].
+function baseReels() {
+  const total = BASE_REELS.reduce((sum, set) => sum + set.weight, 0);
+  return BASE_REELS.map((set) => ({ id: set.id, name: set.name, strips: REEL_SETS[set.id], chance: set.weight / total }));
+}
+
+// Draws the reel set for a base spin. `random` returns a number from 0 up to 1.
+function drawBaseReels(random = Math.random) {
+  const sets = baseReels();
+  let pick = random();
+  for (const set of sets) {
+    if (pick < set.chance) return set;
+    pick -= set.chance;
+  }
+  return sets[0];
+}
 
 // Free spins (server/game/freeSpins.js has the rules). Levels stack: moving up pauses
 // the level below, and when the upper level's spins run out play drops back to the
@@ -144,7 +168,9 @@ module.exports = {
   START_BALANCE,
   FREE_SPINS,
   MAX_WIN,
-  RICH_REELS,
+  BASE_REELS,
+  baseReels,
+  drawBaseReels,
   BUY_BONUS,
   MODES,
   REEL_SETS,

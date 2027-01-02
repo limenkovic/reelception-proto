@@ -15,6 +15,16 @@
     <h1>Reelception tuning</h1>
     <a href="/admin">Admin</a>
     <span class="status" id="status"></span>
+    <button class="gear" id="gear" type="button" title="Simulation settings" aria-label="Simulation settings">&#9881;</button>
+    <dialog id="settings">
+      <h2>Simulation settings</h2>
+      <div class="fields">
+        <label>Cores to use <input type="number" id="sim-cores" min="1" step="1"></label>
+        <label>Sample size, base game spins <select id="sim-size"></select></label>
+      </div>
+      <p class="hint" id="sim-note"></p>
+      <div class="actions"><button id="settings-close" type="button" class="primary">Done</button></div>
+    </dialog>
   </header>
 
   <main class="tune">
@@ -98,6 +108,9 @@
       </table>
       <div class="chart-head">
         <span class="axis" id="chart-axis"></span>
+        <span class="scale" id="wins-pick" hidden>
+          <button class="wins-btn scale-btn current" type="button" data-wins="size">Win size</button><button class="wins-btn scale-btn" type="button" data-wins="lines">Winning lines</button>
+        </span>
         <label class="chunk-pick" id="chunk-pick" hidden>Chunk size <input type="number" id="chunk" min="10" max="20000" step="10"> spins</label>
         <span class="scale">
           <button class="scale-btn current" type="button" data-scale="log">Log</button><button class="scale-btn" type="button" data-scale="linear">Linear</button>

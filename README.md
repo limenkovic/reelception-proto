@@ -38,11 +38,18 @@ The rules are in `server/game/freeSpins.js`, the numbers in `server/game/config.
 
 ## Reel sets
 
-`server/game/reelsets.js` holds five sets: `base`, `baseRich` (the base reels with five
-scatters each), `fs1`, `fs2` and `fs3`. Every base spin is an independent draw: with a
-chance of 18.29% it comes from the scatter-rich reels, otherwise from the ordinary ones,
-which gives free spins once in 100 spins. The sets are generated from symbol
-counts: edit `scripts/build_reelsets.js`, then run `node scripts/build_reelsets.js --write`.
+`server/game/reelsets.js` holds six sets: `base`, `baseRich`, `baseStacked`, `fs1`,
+`fs2` and `fs3`. Every base spin is an independent draw from one of the three base sets,
+picked by weight (`BASE_REELS` in `server/game/config.js`):
+
+- `base` (63.83%): the ordinary reels, with few scatters.
+- `baseRich` (17.73%): more scatters on reels 1 to 4; brings most of the features and
+  the anticipations. The weight is set so that free spins start once in 100 spins.
+- `baseStacked` (18.44%): symbols and wilds in stacks of three, for wins on many lines
+  at once. It wins less often but returns more, about 5% of the base game RTP.
+
+The sets are generated from symbol counts: edit `scripts/build_reelsets.js`, then run
+`node scripts/build_reelsets.js --write`.
 
 ## Measuring
 
@@ -78,8 +85,11 @@ Parameters, one tab each:
   symbol sit on each of its reels, to edit.
 - Free spins: spins for 3, 4 and 5 scatters, and what levels 2 and 3 start with.
 
-Apply runs a simulation of the edited values in a child process (1,000,000 base game
-spins and 100,000 features, a few seconds) without touching the running game. A reel
+Apply runs a simulation of the edited values in child processes, without touching the
+running game. The gear icon in the header opens the simulation settings: how many cores
+to use (default: half of the machine's) and the sample size, 1M to 50M base game spins
+(default 1M); free spins are always simulated on a tenth of that. The sample is split
+evenly over the cores, each with its own seed. A reel
 set whose symbol counts changed is reshuffled first; Shuffle reshuffles every base reel
 set and runs the simulation.
 

@@ -147,6 +147,63 @@ const baseRich = [
   ],
 ];
 
+// Base game, stacked: symbols in stacks of three, for wins on many lines at once.
+const baseStacked = [
+  // Reel 1 (58 symbols)
+  [
+    'Q', 'Q', 'Q', 'J', 'J', 'J', 'Q', 'Q',
+    'Q', 'AGENT', 'AGENT', 'AGENT', 'HACKER', 'HACKER', 'HACKER', 'ARCHITECT',
+    'ARCHITECT', 'ARCHITECT', 'A', 'A', 'A', 'K', 'K', 'K',
+    'A', 'A', 'A', 'SILVER', 'SOLDIER', 'SOLDIER', 'SOLDIER', 'WILD',
+    'WILD', 'WILD', 'Q', 'Q', 'Q', 'J', 'J', 'J',
+    'K', 'K', 'K', 'J', 'J', 'J', 'SOLDIER', 'SOLDIER',
+    'SOLDIER', 'WILD', 'WILD', 'WILD', 'BOSS', 'BOSS', 'BOSS', 'ARCHITECT',
+    'ARCHITECT', 'ARCHITECT',
+  ],
+  // Reel 2 (58 symbols)
+  [
+    'SOLDIER', 'SOLDIER', 'SOLDIER', 'AGENT', 'AGENT', 'AGENT', 'J', 'J',
+    'J', 'ARCHITECT', 'ARCHITECT', 'ARCHITECT', 'J', 'J', 'J', 'SILVER',
+    'Q', 'Q', 'Q', 'HACKER', 'HACKER', 'HACKER', 'WILD', 'WILD',
+    'WILD', 'Q', 'Q', 'Q', 'WILD', 'WILD', 'WILD', 'SOLDIER',
+    'SOLDIER', 'SOLDIER', 'Q', 'Q', 'Q', 'K', 'K', 'K',
+    'A', 'A', 'A', 'K', 'K', 'K', 'BOSS', 'BOSS',
+    'BOSS', 'A', 'A', 'A', 'J', 'J', 'J', 'ARCHITECT',
+    'ARCHITECT', 'ARCHITECT',
+  ],
+  // Reel 3 (59 symbols)
+  [
+    'ARCHITECT', 'ARCHITECT', 'ARCHITECT', 'WILD', 'WILD', 'WILD', 'A', 'A',
+    'A', 'K', 'K', 'K', 'SILVER', 'Q', 'Q', 'Q',
+    'K', 'K', 'K', 'Q', 'Q', 'Q', 'J', 'J',
+    'J', 'ARCHITECT', 'ARCHITECT', 'ARCHITECT', 'J', 'J', 'J', 'AGENT',
+    'AGENT', 'AGENT', 'A', 'A', 'A', 'J', 'J', 'J',
+    'SOLDIER', 'SOLDIER', 'SOLDIER', 'SILVER', 'Q', 'Q', 'Q', 'HACKER',
+    'HACKER', 'HACKER', 'BOSS', 'BOSS', 'BOSS', 'SOLDIER', 'SOLDIER', 'SOLDIER',
+    'WILD', 'WILD', 'WILD',
+  ],
+  // Reel 4 (56 symbols)
+  [
+    'Q', 'Q', 'Q', 'SILVER', 'A', 'A', 'A', 'SOLDIER',
+    'SOLDIER', 'SOLDIER', 'WILD', 'WILD', 'WILD', 'J', 'J', 'J',
+    'HACKER', 'HACKER', 'HACKER', 'ARCHITECT', 'ARCHITECT', 'ARCHITECT', 'J', 'J',
+    'J', 'SOLDIER', 'SOLDIER', 'SOLDIER', 'Q', 'Q', 'Q', 'SILVER',
+    'ARCHITECT', 'ARCHITECT', 'ARCHITECT', 'A', 'A', 'A', 'Q', 'Q',
+    'Q', 'BOSS', 'BOSS', 'BOSS', 'K', 'K', 'K', 'J',
+    'J', 'J', 'AGENT', 'AGENT', 'AGENT', 'K', 'K', 'K',
+  ],
+  // Reel 5 (55 symbols)
+  [
+    'AGENT', 'AGENT', 'AGENT', 'A', 'A', 'A', 'SILVER', 'ARCHITECT',
+    'ARCHITECT', 'ARCHITECT', 'K', 'K', 'K', 'SOLDIER', 'SOLDIER', 'SOLDIER',
+    'J', 'J', 'J', 'HACKER', 'HACKER', 'HACKER', 'ARCHITECT', 'ARCHITECT',
+    'ARCHITECT', 'Q', 'Q', 'Q', 'SOLDIER', 'SOLDIER', 'SOLDIER', 'Q',
+    'Q', 'Q', 'WILD', 'WILD', 'WILD', 'K', 'K', 'K',
+    'J', 'J', 'J', 'Q', 'Q', 'Q', 'BOSS', 'BOSS',
+    'BOSS', 'A', 'A', 'A', 'J', 'J', 'J',
+  ],
+];
+
 // Free spins level 1. The diamond R on reel 5 opens level 2.
 const fs1 = [
   // Reel 1 (46 symbols)
@@ -303,4 +360,4 @@ const fs3 = [
   ],
 ];
 
-module.exports = { base, baseRich, fs1, fs2, fs3 };
+module.exports = { base, baseRich, baseStacked, fs1, fs2, fs3 };

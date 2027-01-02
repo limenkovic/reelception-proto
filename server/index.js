@@ -151,13 +151,15 @@ app.get('/api/tune/state', (req, res) => res.json({
   saved: tuning.listSaved(),
   symbols: Object.fromEntries(Object.keys(config.PAYTABLE).map((s) => [s, (config.SYMBOLS[s] || {}).name || s])),
   reelSymbols: Object.fromEntries(tuning.BASE_SYMBOLS.map((s) => [s, (config.SYMBOLS[s] || {}).name || s])),
+  machine: tuning.machine(), // cores and the simulation sizes on offer
 }));
 
 app.post('/api/tune/simulate', async (req, res) => {
   const params = tuning.cleanParams(req.body);
   if (!params) return res.status(400).json({ error: 'These parameters are not valid.' });
   try {
-    return res.json(await tuning.simulate(params));
+    // `sim` may hold { cores, baseSpins }: how many processes to run and the sample size.
+    return res.json(await tuning.simulate(params, req.body.sim));
   } catch (err) {
     return res.status(500).json({ error: err.message });
   }
@@ -285,8 +287,8 @@ app.post('/api/spin', (req, res) => {
   if (!config.BETS.includes(bet)) return res.status(400).json({ error: 'Invalid bet' });
 
   // A paid spin: either a buy bonus (costs the option's price and lands exactly the
-  // scatters bought) or an ordinary spin, drawn from the base reels or, now and then,
-  // from the scatter-rich ones; that choice does not depend on earlier spins.
+  // scatters bought) or an ordinary spin, on a base reel set drawn by weight; that
+  // choice does not depend on earlier spins.
   const option = body.buy === undefined ? null : config.BUY_BONUS.find((o) => o.id === body.buy);
   if (body.buy !== undefined && !option) return res.status(400).json({ error: 'Unknown buy bonus option' });
   const cost = option ? option.price * bet : bet;
@@ -298,8 +300,7 @@ app.post('/api/spin', (req, res) => {
     session.stats.bought += 1;
     round = freeSpins.triggerRound(bet, undefined, option.scatters);
   } else {
-    const rich = Math.random() < config.RICH_REELS.chance;
-    round = engine.playRound(bet, undefined, rich ? config.REEL_SETS.baseRich : config.REEL_SETS.base, tweak);
+    round = engine.playRound(bet, undefined, config.drawBaseReels().strips, tweak);
   }
   pay(session, round.totalWin);
   const outcome = freeSpins.afterBaseSpin(round.scatters.count, bet, round.totalWin);

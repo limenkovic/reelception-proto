@@ -9,14 +9,9 @@ const freeSpins = require('../../server/game/freeSpins');
 
 const { ROWS, PAYLINES } = config;
 
-// The base game: ordinary reels, scatter-rich reels, how often the rich ones are drawn,
-// and the scatters needed to start free spins.
-const baseGame = () => ({
-  strips: config.REEL_SETS.base,
-  richStrips: config.REEL_SETS.baseRich,
-  richChance: config.RICH_REELS.chance,
-  need: freeSpins.scattersToTrigger(),
-});
+// The base game: its reel sets with the chance of each ([{ id, strips, chance }]) and
+// the scatters needed to start free spins.
+const baseGame = () => ({ sets: config.baseReels(), need: freeSpins.scattersToTrigger() });
 
 // Small seeded PRNG so that simulations give the same figure on every run.
 function seededRng(seed) {
@@ -85,17 +80,18 @@ function naturalTriggerChances(baseStrips, least = freeSpins.scattersToTrigger()
 //   quantile(x) the gap that a share x of gaps do not exceed
 function triggerGaps() {
   const game = baseGame();
-  const q = game.richChance;
-  const base = naturalTriggerChances(game.strips, game.need);
-  const rich = naturalTriggerChances(game.richStrips, game.need);
-  const total = (o) => Object.values(o).reduce((a, b) => a + b, 0);
-  const chance = (1 - q) * total(base) + q * total(rich);
+  const total = (o) => Object.values(o).reduce((x, y) => x + y, 0);
+  const natural = game.sets.map((set) => naturalTriggerChances(set.strips, game.need));
+  const chance = game.sets.reduce((sum, set, i) => sum + set.chance * total(natural[i]), 0);
   const sizes = {};
-  for (const k of Object.keys(base)) sizes[k] = ((1 - q) * base[k] + q * rich[k]) / chance;
+  for (const k of Object.keys(natural[0])) sizes[k] = game.sets.reduce((sum, set, i) => sum + set.chance * natural[i][k], 0) / chance;
   const short = game.need - 1;
+  const richAt = game.sets.findIndex((set) => set.id === 'baseRich');
   return {
-    chance, mean: 1 / chance, sizes, rich: (q * total(rich)) / chance, richSpins: q,
-    twoScatters: short > 0 ? (1 - q) * scatterCountChances(game.strips)[short] + q * scatterCountChances(game.richStrips)[short] : 0,
+    chance, mean: 1 / chance, sizes,
+    rich: richAt < 0 ? 0 : (game.sets[richAt].chance * total(natural[richAt])) / chance,
+    richSpins: richAt < 0 ? 0 : game.sets[richAt].chance,
+    twoScatters: short > 0 ? game.sets.reduce((sum, set) => sum + set.chance * scatterCountChances(set.strips)[short], 0) : 0,
     within: (n) => 1 - (1 - chance) ** Math.max(0, Math.floor(n)),
     quantile: (x) => Math.ceil(Math.log(1 - x) / Math.log(1 - chance)),
   };
@@ -110,10 +106,9 @@ function triggerChances() {
   return out;
 }
 
-// Exact line return of the base game: the two reel sets weighted by how often each is drawn.
+// Exact line return of the base game: the reel sets weighted by how often each is drawn.
 function baseReturn() {
-  const game = baseGame();
-  return (1 - game.richChance) * lineReturn(game.strips).rtp + game.richChance * lineReturn(game.richStrips).rtp;
+  return baseGame().sets.reduce((sum, set) => sum + (set.chance ? set.chance * lineReturn(set.strips).rtp : 0), 0);
 }
 
 // Exact return of the line pays on one spin, as a fraction of the bet, with nothing
@@ -167,14 +162,15 @@ function simulateBase(spins, seed = 1) {
   const game = baseGame();
   const least = game.need;
   // bySymbol: symbol -> { 3 | 4 | 5 -> { hits, win } }: line wins by what they paid for (win in bets).
-  const out = { spins, win: 0, winSq: 0, hits: 0, triggers: 0, richSpins: 0, fromRich: 0, twoScatters: 0, biggest: 0, gaps: [], triggerAt: [], anticipations: 0, anticipationHits: 0, bySymbol: {}, winBuckets: new Array(WIN_EDGES.length + 1).fill(0) };
+  const out = { spins, win: 0, winSq: 0, hits: 0, triggers: 0, richSpins: 0, fromRich: 0, twoScatters: 0, biggest: 0, gaps: [], triggerAt: [], anticipations: 0, anticipationHits: 0, bySymbol: {}, lineCounts: new Array(PAYLINES.length + 1).fill(0), winBuckets: new Array(WIN_EDGES.length + 1).fill(0) };
   let since = 0;
   for (let i = 0; i < spins; i++) {
-    // Base reels or scatter-rich reels, as the server draws them.
+    // The reel set, as the server draws it.
     since++;
-    const rich = rng(1e9) / 1e9 < game.richChance;
+    const set = config.drawBaseReels(() => rng(1e9) / 1e9);
+    const rich = set.id === 'baseRich';
     if (rich) out.richSpins++;
-    const round = engine.playRound(bet, rng, rich ? game.richStrips : game.strips);
+    const round = engine.playRound(bet, rng, set.strips);
     if (round.scatters.count >= least) {
       out.gaps.push(since);
       since = 0;
@@ -185,6 +181,7 @@ function simulateBase(spins, seed = 1) {
     out.winSq += win * win;
     if (win > 0) {
       out.hits++;
+      out.lineCounts[round.wins.length]++; // winning spins by the number of paying lines
       const bucket = WIN_EDGES.findIndex((edge) => win <= edge + 1e-9);
       out.winBuckets[bucket < 0 ? WIN_EDGES.length : bucket]++;
     }
@@ -227,7 +224,7 @@ function simulateFeatures(features, seed = 1) {
     return sizes[0];
   };
   const levels = [1, 2, 3];
-  const out = { features, win: 0, winSq: 0, spins: 0, reached: { 1: 0, 2: 0, 3: 0 }, perLevel: {}, biggest: 0, capped: 0, longest: 0 };
+  const out = { features, win: 0, winSq: 0, winP4: 0, spins: 0, reached: { 1: 0, 2: 0, 3: 0 }, perLevel: {}, biggest: 0, capped: 0, longest: 0 };
   // Features by size of win, in bets: [from, count].
   out.bands = [0, 1, 5, 10, 20, 50, 100, 500, 1000, 5000].map((from) => [from, 0]);
   for (const l of levels) out.perLevel[l] = { spins: 0, win: 0, cash: 0, wildsLanded: 0, hits: 0 };
@@ -262,6 +259,7 @@ function simulateFeatures(features, seed = 1) {
     wins[i] = win;
     out.win += win;
     out.winSq += win * win;
+    out.winP4 += win ** 4; // for the spread of the deviation
     if (win > out.biggest) out.biggest = win;
     for (let l = 1; l <= top; l++) out.reached[l]++;
     out.byTop[top].features++;

@@ -13,17 +13,36 @@ const SPACED = ['BONUS', 'CASH'];
 // together as one group.
 const GEMS = ['SILVER', 'GOLD', 'DIAMOND', 'EMERALD'];
 
-function buildStrip(counts, seed) {
+// `stack` above 1 keeps each ordinary symbol in runs of that length (the last run of a
+// symbol may be shorter): the runs are shuffled, not the single symbols, and scatters
+// go between runs.
+function buildStrip(counts, seed, stack = 1) {
   const rng = seededRng(seed);
-  const strip = [];
+  const runs = [];
   for (const [symbol, count] of Object.entries(counts)) {
     if (SPACED.includes(symbol) || GEMS.includes(symbol)) continue;
-    for (let i = 0; i < count; i++) strip.push(symbol);
+    for (let left = count; left > 0; left -= stack) runs.push(new Array(Math.min(stack, left)).fill(symbol));
   }
-  for (let i = strip.length - 1; i > 0; i--) {
+  for (let i = runs.length - 1; i > 0; i--) {
     const j = rng(i + 1);
-    [strip[i], strip[j]] = [strip[j], strip[i]];
+    [runs[i], runs[j]] = [runs[j], runs[i]];
   }
+  // Two runs of one symbol side by side would make a longer stack: move one away.
+  for (let i = 1; stack > 1 && i < runs.length; i++) {
+    if (runs[i][0] !== runs[i - 1][0]) continue;
+    const j = runs.findIndex((run, k) => k > i && run[0] !== runs[i][0] && (k + 1 >= runs.length || runs[k + 1][0] !== runs[i][0]));
+    if (j > 0) [runs[i], runs[j]] = [runs[j], runs[i]];
+  }
+  const strip = runs.flat();
+  // Where a scatter may go: anywhere, or only between two runs.
+  const edges = new Set();
+  let at = 0;
+  for (const run of runs) { edges.add(at); at += run.length; }
+  const snap = (index) => {
+    let i = index;
+    while (stack > 1 && i < strip.length && !edges.has(i)) i++;
+    return i;
+  };
   for (const symbol of SPACED) {
     const count = counts[symbol] || 0;
     if (!count) continue;
@@ -41,14 +60,14 @@ function buildStrip(counts, seed) {
     const spacing = Math.floor(strip.length / gems.length);
     if (spacing < 2) throw new Error(`Too many gems for a strip of ${strip.length}`);
     const offset = rng(spacing);
-    for (let i = gems.length - 1; i >= 0; i--) strip.splice(offset + i * spacing, 0, gems[i]);
+    for (let i = gems.length - 1; i >= 0; i--) strip.splice(snap(offset + i * spacing), 0, gems[i]);
   }
   return strip;
 }
 
 // counts: one object per reel. Seeds differ per reel so the reels do not line up.
-function buildSet(reelCounts, seed) {
-  return reelCounts.map((counts, reel) => buildStrip(counts, seed + reel * 101));
+function buildSet(reelCounts, seed, stack = 1) {
+  return reelCounts.map((counts, reel) => buildStrip(counts, seed + reel * 101, stack));
 }
 
 module.exports = { buildStrip, buildSet };
