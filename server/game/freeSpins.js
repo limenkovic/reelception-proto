@@ -87,13 +87,16 @@ function drawMultiplier(rng, level) {
 function playFreeSpin(state, rng = engine.defaultRng, tweak = null) {
   const level = currentLevel(state);
   // The reel set is drawn by its weight on this level.
-  const { grid } = engine.spinReels(rng, config.drawFsReels(level, () => rng(1e9) / 1e9).strips);
-  // The R that opens the next level lands by chance, on reel 5, clear of frozen wilds.
-  const lands = FREE_SPINS.opens[level] && rng(1e9) / 1e9 < (FREE_SPINS.openChance[level] || 0);
-  if (lands) {
+  const reelSet = config.drawFsReels(level, () => rng(1e9) / 1e9);
+  const { grid } = engine.spinReels(rng, reelSet.strips);
+  // The R lands by chance (set per reel set and level), on reel 5, clear of frozen
+  // wilds: the R that opens the next level, or on level 3 the one that adds a spin.
+  const respin = FREE_SPINS.respin.level === level ? FREE_SPINS.respin : null;
+  const rSymbol = FREE_SPINS.opens[level] || (respin && respin.symbol);
+  if (rSymbol && rng(1e9) / 1e9 < reelSet.rChance) {
     const last = grid.length - 1;
     const free = grid[last].map((_, row) => row).filter((row) => ![...state.silver.wilds, ...state.gold.wilds].some(([r, w]) => r === last && w === row));
-    if (free.length) grid[last][free[rng(free.length)]] = FREE_SPINS.opens[level];
+    if (free.length) grid[last][free[rng(free.length)]] = rSymbol;
   }
   if (tweak) tweak(grid);
 
@@ -143,6 +146,9 @@ function playFreeSpin(state, rng = engine.defaultRng, tweak = null) {
 
   const counters = state.counters.slice();
   counters[counters.length - 1] -= 1;
+  // Level 3: the R adds spins to the level.
+  const respins = respin && scatters.symbols.includes(respin.symbol) && hasFeature ? respin.spins : 0;
+  counters[counters.length - 1] += respins;
   let feature = null;
   if (opened) {
     counters.push(opened.spins);
@@ -176,6 +182,7 @@ function playFreeSpin(state, rng = engine.defaultRng, tweak = null) {
     newWilds, // wilds that landed on this spin, [reel, row]
     locked: lock ? (level === 2 ? 'silver' : 'gold') : (opened ? 'silver' : null), // the lock the new wilds went into
     opened, // the R that opened the next level and what it carried, or null
+    respins, // spins the R added to level 3 on this spin
     // Where this spin's multiplier symbols went: 'silver' | 'gold', or null if they were
     // not collected. Only multipliers that land on level 3 ever reach the gold lock.
     collected: collected ? (level === 2 ? 'silver' : 'gold') : (opened && opened.multiplier ? 'silver' : null),

@@ -127,9 +127,9 @@ const FREE_SPINS = {
   levelSpins: { 2: 4, 3: 1 },
   // The R on reel 5 that opens the next level, by the level it lands on.
   opens: { 1: 'DIAMOND', 2: 'EMERALD' },
-  // The chance that this R lands on a spin of that level. It is not on the reel
-  // strips: it is put on reel 5 after the reels stop, on a row without a frozen wild.
-  openChance: { 1: 0.036, 2: 0.036 },
+  // On level 3 an R (the silver one) adds spins to level 3 instead. Like the others it
+  // counts only when the spin also shows a multiplier or a new wild.
+  respin: { level: 3, symbol: 'SILVER', spins: 1 },
 };
 
 // Buy bonus: pay `price` bets for a spin that lands exactly `scatters` scatters and so
@@ -151,18 +151,24 @@ function modeFor(level) {
 
 // Free spins reel sets. Every free spin is an independent draw from one of these sets,
 // picked with a chance in proportion to its weight on the level being played. They are
-// copies of the base game sets with multiplier symbols added and no scatters. The R
-// that opens the next level is not on the strips (FREE_SPINS.openChance).
+// built from the base game sets, without scatters: the base and the stacked copy carry
+// few wilds and multiplier symbols, the wild-rich and the multiplier-rich set carry
+// many of the one and few of the other. The R is
+// not on the strips: `opens` is how many spins in 10,000 on that set and level land it
+// on reel 5, on a row without a frozen wild (the R that opens the next level on levels
+// 1 and 2, the respin R on level 3).
 const FS_REELS = [
-  { id: 'fsBase', name: 'Base reels', weights: { 1: 80, 2: 80, 3: 80 } },
-  { id: 'fsRich', name: 'Scatter-rich reels', weights: { 1: 0, 2: 0, 3: 0 } },
-  { id: 'fsStacked', name: 'Stacked reels', weights: { 1: 20, 2: 20, 3: 20 }, stack: 3 },
+  { id: 'fsBase', name: 'Base reels', weights: { 1: 50, 2: 50, 3: 50 }, opens: { 1: 1200, 2: 1200, 3: 0 } },
+  { id: 'fsWild', name: 'Wild-rich reels', weights: { 1: 15, 2: 15, 3: 15 }, opens: { 1: 1200, 2: 1200, 3: 0 } },
+  { id: 'fsMult', name: 'Multiplier-rich reels', weights: { 1: 15, 2: 15, 3: 15 }, opens: { 1: 1200, 2: 1200, 3: 0 } },
+  { id: 'fsStacked', name: 'Stacked reels', weights: { 1: 20, 2: 20, 3: 20 }, opens: { 1: 600, 2: 600, 3: 0 }, stack: 3 },
 ];
 
-// The free spins reel sets of a level with the chance of each: [{ id, name, strips, chance }].
+// The free spins reel sets of a level with the chance of each and the chance that the R
+// lands on a spin of it: [{ id, name, strips, chance, rChance }].
 function fsReels(level) {
   const total = FS_REELS.reduce((sum, set) => sum + set.weights[level], 0);
-  return FS_REELS.map((set) => ({ id: set.id, name: set.name, strips: REEL_SETS[set.id], chance: set.weights[level] / total }));
+  return FS_REELS.map((set) => ({ id: set.id, name: set.name, strips: REEL_SETS[set.id], chance: set.weights[level] / total, rChance: set.opens[level] / 10000 }));
 }
 
 // Draws the reel set for a free spin on `level`. `random` returns a number from 0 up to 1.

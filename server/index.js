@@ -87,7 +87,7 @@ app.get('/api/config', (req, res) => {
     // Per mode, which reels carry a scatter (the client uses it for anticipation).
     scatterReels: Object.fromEntries(config.MODES.map((mode, i) =>
       [mode, config.PAYLINES[0].map((_, reel) => (i
-        ? reel === config.REELS - 1 && config.FREE_SPINS.openChance[i] > 0
+        ? reel === config.REELS - 1 && config.fsReels(i).some((set) => set.chance > 0 && set.rChance > 0)
         : config.baseReels().some((set) => set.chance > 0 && set.strips[reel].some((symbol) => config.SCATTERS.includes(symbol)))))])),
     cheats: CHEATS,
     // Goes up when the tuning screen changes the rules, so open games fetch them again.
@@ -212,7 +212,7 @@ function publicFreeSpins(state) {
 
 // Cheats. `force` may hold:
 //   scatters: n  base game: n scatters on random reels. Free spins: any number puts
-//                the R that opens the next level on reel 5 (nothing on level 3).
+//                the R on reel 5 (it opens the next level; on level 3 it adds a spin).
 //   win: true    three kings on the bottom row (a guaranteed line win)
 //   cash: n      n multiplier symbols on the top row, from the right
 //   wilds: n     n wilds on the top row, from the left
@@ -233,7 +233,7 @@ function forcedGrid(force, level, frozen = []) {
     if (!Number.isInteger(force.scatters)) return;
     grid.forEach((column) => column.forEach((s, row) => { if (config.SCATTERS.includes(s)) column[row] = 'J'; }));
     if (level > 0) {
-      const opener = config.FREE_SPINS.opens[level];
+      const opener = config.FREE_SPINS.opens[level] || (config.FREE_SPINS.respin.level === level ? config.FREE_SPINS.respin.symbol : null);
       const reel = config.REELS - 1;
       if (opener) grid[reel][freeRow(reel)] = opener;
       return;
@@ -276,6 +276,7 @@ app.post('/api/spin', (req, res) => {
       newWilds: spin.newWilds,
       locked: spin.locked, // 'silver' | 'gold' | null: the lock the new wilds went into
       opened: spin.opened, // the R that opened the next level, or null
+      respins: spin.respins, // spins the R added to level 3
       collected: spin.collected, // 'silver' | 'gold' | null: the lock this spin's multipliers went into
       bet,
       balance: session.balance,

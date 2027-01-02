@@ -19,7 +19,9 @@ const state = {
   chunk: 200, // scatter chart: base spins per chunk
   machine: null, // { cores, defaultCores, sizes, defaultSize } of the server
   sim: { cores: 1, baseSpins: 1e6 }, // how the simulation runs, see the settings dialog
-  fsView: 'levels', // free spins tab: levels | rtp
+  fsView: 'levels', // free spins tab: levels | rtp | wins | mult | wild
+  multLevel: 'all', // multiplier sub-tab: all | 1 | 2 | 3
+  multGroup: 'win', // multiplier sub-tab: buckets by spin win or by multiplier applied (win | mult)
   winsView: 'size', // cumulative tab: winning spins by win size or by winning lines (size | lines)
   inputs: {}, // symbol -> { count -> input }
   // Base reel sets as edited: [{ id, name, weight, seed, counts: [{ symbol: n } per reel] }].
@@ -85,18 +87,28 @@ function readParams() {
     }
   }
   if (LEVELS.some((level) => !state.fsReels.some((set) => set.weights[level] > 0))) return null;
-  const opens = {};
-  for (const input of openInputs()) {
-    const percent = Number(input.value);
-    if (input.value.trim() === '' || !(percent >= 0 && percent <= 100)) return null;
-    opens[input.dataset.open] = percent;
-  }
-  return { paytable, spins, baseReels: copy(state.reels), multipliers, fsReels: copy(state.fsReels), opens };
+  if (state.fsReels.some((set) => !Object.values(set.opens).every((n) => whole(n) && n <= 10000))) return null;
+  return { paytable, spins, baseReels: copy(state.reels), multipliers, fsReels: copy(state.fsReels) };
 }
 
 // Multiplier weights: one row per value, one input per level.
 const LEVELS = [1, 2, 3];
-const openInputs = () => [...document.querySelectorAll('[data-open]')];
+const openInputs = () => [...document.querySelectorAll('#open-rows input')];
+// The R weights: one row per free spins reel set, one input per level.
+function renderOpens() {
+  $('open-rows').replaceChildren(...state.fsReels.map((set, i) => {
+    const tr = document.createElement('tr');
+    tr.append(cell(set.name));
+    for (const level of LEVELS) {
+      const input = numberInput(set.opens[level], (field) => { set.opens[level] = field.value.trim() === '' ? NaN : Number(field.value); });
+      input.max = 10000;
+      input.dataset.set = i;
+      input.dataset.level = level;
+      tr.append(cell(input, 'num'));
+    }
+    return tr;
+  }));
+}
 const multInputs = () => [...document.querySelectorAll('#mult-rows input')];
 function buildMultipliers(values) {
   $('mult-rows').replaceChildren(...values.map((value) => {
@@ -156,7 +168,7 @@ function markChanges() {
     for (const count of COUNTS) mark(row[count], !state.applied || Number(row[count].value) !== state.applied.paytable[symbol][count]);
   }
   for (const field of mechanicsFields()) mark(field, !state.applied || Number(field.value) !== getPath(state.applied.spins, field.dataset.key));
-  for (const input of openInputs()) mark(input, !state.applied || Number(input.value) !== state.applied.opens[input.dataset.open]);
+  for (const input of openInputs()) mark(input, !state.applied || state.fsReels[input.dataset.set].opens[input.dataset.level] !== state.applied.fsReels[input.dataset.set].opens[input.dataset.level]);
   for (const input of multInputs()) mark(input, !state.applied || Number(input.value) !== state.applied.multipliers[input.dataset.level][input.dataset.value]);
   const was = state.applied && state.applied.baseReels;
   for (const input of document.querySelectorAll('#reelsets input')) {
@@ -184,7 +196,6 @@ function markChanges() {
 
 function showParams(params) {
   for (const field of mechanicsFields()) field.value = getPath(params.spins, field.dataset.key);
-  for (const input of openInputs()) input.value = params.opens[input.dataset.open];
   for (const input of multInputs()) input.value = params.multipliers[input.dataset.level][input.dataset.value];
   multShares();
   for (const [symbol, row] of Object.entries(state.inputs)) {
@@ -193,6 +204,7 @@ function showParams(params) {
   state.reels = copy(params.baseReels);
   state.reel = Math.min(state.reel, state.reels.length - 1);
   state.fsReels = copy(params.fsReels);
+  renderOpens();
   renderFsSets();
   renderFsCounts();
   renderReelSets();
@@ -387,7 +399,8 @@ function showStats(stats) {
   const sdRange = range(stats.ci.sd, (x) => `${x.toFixed(1)} x bet`);
   tip('sd', `${sdRange} (approximate). Standard deviation of one paid round (the spin plus any free spins it starts), in bets.`);
   tip('volatility', `SD, ${sdRange}. Bands by the standard deviation per spin: low under 5, medium 5 to 10, high 10 to 15, very high above 15. Rough bands in common use; there is no official scale.`);
-  $('sample').textContent = `Simulated on ${stats.sample.baseSpins.toLocaleString('en')} base game spins and ${stats.sample.features.toLocaleString('en')} free spins features, on ${stats.sample.cores} ${stats.sample.cores === 1 ? 'core' : 'cores'} in ${stats.seconds.toFixed(1)} s. Free spins RTP is the average feature (${stats.averageFeature.toFixed(1)} x bet) times how often one starts.`;
+  $('sample').textContent = `Simulated on ${stats.sample.baseSpins.toLocaleString('en')} base game spins and ${stats.sample.features.toLocaleString('en')} free spins features, on ${stats.sample.cores} ${stats.sample.cores === 1 ? 'core' : 'cores'} in ${stats.seconds.toFixed(1)} s.`;
+  $('sample').title = `Free spins RTP is the average feature (${stats.averageFeature.toFixed(1)} x bet) times how often one starts.`;
   showMatrix();
 }
 
@@ -414,11 +427,16 @@ function showMatrix() {
   $('legend').hidden = state.view === 'wins' || state.view === 'scatter' || state.view === 'fs';
   $('legend-scatter').hidden = state.view !== 'scatter';
   $('chunk-pick').hidden = state.view !== 'scatter';
+  const wildView = state.view === 'fs' && state.fsView === 'wild';
+  const multView = (state.view === 'fs' && state.fsView === 'mult') || wildView;
+  $('level-pick').hidden = !multView;
+  $('group-pick').hidden = !multView;
+  $('legend-mult').hidden = !multView;
 
   if (state.view === 'fs' && state.fsView === 'levels') {
     // How many features open the upper levels.
     $('matrix-hint').textContent = 'Free spins: how many features open level 2 and level 3, once or more than once. A level is opened again when play has dropped back and the R lands again.';
-    $('chart-axis').textContent = 'Features, by how often they opened the level';
+    $('chart-axis').textContent = stats ? `Features, by their path through the levels (${stats.freeSpins.paths.different.toLocaleString('en')} different paths; hover a path to see it)` : '';
     head('Features that', 'Features', 'Share of features', '1 in x features', '1 in x base spins');
     if (!stats) return;
     const fs = stats.freeSpins;
@@ -432,8 +450,65 @@ function showMatrix() {
       row('Level 2 openings per feature', (fs.visits[2].opened / fs.features).toFixed(2), '', '', ''),
       row('Level 3 openings per feature', (fs.visits[3].opened / fs.features).toFixed(2), '', '', ''),
     );
-    const bar = (label, n) => ({ label, bars: [{ className: 's3', value: n, title: `${label}: ${n.toLocaleString('en')} features, ${pct(n / fs.features)}` }] });
-    drawChart([bar('All features', fs.features), bar('Level 2, 1+', fs.visits[2].any), bar('Level 2, 2+', fs.visits[2].many), bar('Level 3, 1+', fs.visits[3].any), bar('Level 3, 2+', fs.visits[3].many)]);
+    // One bar per path through the levels, most common first: "1232" is level 1, up
+    // to level 2, up to level 3 and back to level 2, where the feature ended.
+    const groups = fs.paths.top.map((p) => ({
+      label: p.path,
+      path: p.path,
+      tip: `${p.features.toLocaleString('en')} features, ${pct(p.features / fs.features)} (${oneIn(p.features / fs.features)})`,
+      bars: [{ className: 's3', value: p.features, title: '' }],
+    }));
+    if (fs.paths.other) groups.push({ label: 'Other', bars: [{ className: 's5', value: fs.paths.other, title: `All other paths: ${fs.paths.other.toLocaleString('en')} features, ${pct(fs.paths.other / fs.features)}` }] });
+    drawChart(groups);
+    return;
+  }
+
+  if (multView) {
+    // Where the free spins RTP comes from, by the origin of the multiplier: each
+    // winning spin's win is split between the parts of its multiplier in proportion.
+    const byWin = state.multGroup === 'win';
+    // The same view serves the multiplier and the wilds.
+    const what = wildView
+      ? { none: 'No wilds', fresh: 'Landed on the spin', other: 'number of wilds', unit: '', noun: 'wilds', average: 'Average wilds' }
+      : { none: 'No multiplier', fresh: 'From the symbols of the spin', other: 'multiplier applied', unit: 'x', noun: 'multiplier', average: 'Average multiplier' };
+    $('group-other').textContent = what.other;
+    $('legend-none').textContent = what.none;
+    $('legend-fresh').textContent = what.fresh;
+    $('matrix-hint').textContent = wildView
+      ? `Free spins, winning spins only, grouped by ${byWin ? 'the win of the spin (in bets)' : 'the number of wilds on the board'}. The wilds on the board are of three kinds: those that landed on the spin, those frozen in the level 2 lock and those locked on level 3. The RTP of each spin is split between the kinds by their numbers; a win on a board without wilds counts as "no wilds". A bar is the RTP of the bucket, striped by origin.`
+      : `Free spins, winning spins only, grouped by ${byWin ? 'the win of the spin (in bets)' : 'the multiplier applied to the win'}. The multiplier of a spin is the sum of three parts: the multiplier symbols that landed on it, what the level 2 lock held and what the level 3 lock held. The RTP of each spin is split between those parts in proportion; a win without a multiplier counts as "no multiplier". A bar is the RTP of the bucket, striped by origin.`;
+    $('chart-axis').textContent = `RTP of the bucket, % of the bet, by origin of the ${what.noun}`;
+    head(byWin ? 'Spin win, x bet' : wildView ? 'Wilds on the board' : 'Multiplier applied', 'Winning spins', 'RTP', what.none, wildView ? 'Landed' : 'From symbols', 'Level 2 lock', 'Level 3 lock', what.average);
+    if (!stats) return;
+    const fsStats = stats.freeSpins;
+    const per = wildView ? (byWin ? fsStats.wildWins : fsStats.wilds) : (byWin ? fsStats.spinWins : fsStats.multipliers);
+    const levels = state.multLevel === 'all' ? [1, 2, 3] : [Number(state.multLevel)];
+    const keys = ['spins', 'rtp', 'fresh', 'silver', 'gold', 'rtpFresh', 'rtpSilver', 'rtpGold'];
+    const buckets = per[1].map((b, i) => {
+      const out = { from: b.from, to: b.to, ...Object.fromEntries(keys.map((key) => [key, 0])) };
+      for (const l of levels) for (const key of keys) out[key] += per[l][i][key];
+      out.rtpNone = Math.max(0, out.rtp - out.rtpFresh - out.rtpSilver - out.rtpGold);
+      return out;
+    });
+    const all = { name: 'All winning spins', ...Object.fromEntries([...keys, 'rtpNone'].map((key) => [key, buckets.reduce((sum, b) => sum + b[key], 0)])) };
+    const name = (b) => b.name || (byWin
+      ? (b.to === null ? `over ${b.from.toLocaleString('en')}` : `${b.from} – ${b.to.toLocaleString('en')}`)
+      : wildView
+        ? (b.to === 0 ? 'none' : b.to === null ? `${b.from} and more` : b.from === b.to ? String(b.from) : `${b.from} – ${b.to}`)
+        : (b.to === 1 ? 'x1 (none)' : b.to === null ? `over x${b.from - 1}` : `x${b.from} – x${b.to}`));
+    // A part: its RTP and its share of the bucket.
+    const part = (b, key) => (b[key] > 0 ? `${pct(b[key])} (${b.rtp ? (100 * b[key] / b.rtp).toFixed(0) : 0}%)` : '–');
+    const mean = (b) => (b.spins && b.fresh + b.silver + b.gold > 0 ? `${what.unit}${((b.fresh + b.silver + b.gold) / b.spins).toFixed(wildView ? 2 : 1)}` : '–');
+    $('matrix').replaceChildren(...[...buckets, all].map((b) => row(name(b), b.spins.toLocaleString('en'), pct(b.rtp), part(b, 'rtpNone'), part(b, 'rtpFresh'), part(b, 'rtpSilver'), part(b, 'rtpGold'), mean(b))));
+    const stripes = [['s0', 'rtpNone', what.none.toLowerCase()], ['s3', 'rtpFresh', what.fresh.toLowerCase()], ['s4', 'rtpSilver', 'level 2 lock'], ['s5', 'rtpGold', 'level 3 lock']];
+    drawChart(buckets.map((b) => ({
+      label: byWin ? (b.to === null ? `>${b.from.toLocaleString('en')}` : `≤${b.to.toLocaleString('en')}`) : wildView ? (b.to === 0 ? '0' : b.to === null ? `${b.from}+` : b.from === b.to ? String(b.from) : `${b.from}–${b.to}`) : (b.to === 1 ? 'x1' : b.to === null ? `>x${b.from - 1}` : `x${b.from}–${b.to}`),
+      bars: [{
+        value: 100 * b.rtp,
+        title: `${name(b)}: RTP ${pct(b.rtp)}`,
+        stripes: stripes.map(([className, key, text]) => ({ className, value: b[key], title: `${name(b)}: ${part(b, key)} ${text}` })),
+      }],
+    })));
     return;
   }
 
@@ -597,7 +672,56 @@ function chunkCounts(triggerAt, spins, size, chance) {
 // label on the x axis; a group may carry `ref`, a reference value, and the references
 // are joined into a curve over the bars. The y axis follows state.scale. `dense` packs
 // many groups side by side and shows only the labels that are not empty.
+// A small drawing of a path through the levels ("12321"): one step per digit, the
+// level as the height.
+function pathSvg(path) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const step = Math.max(14, Math.min(34, 220 / path.length));
+  const width = step * path.length + 30;
+  const y = (level) => 74 - (level - 1) * 26;
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('width', width);
+  svg.setAttribute('height', 92);
+  const add = (name, attrs, text) => {
+    const node = document.createElementNS(ns, name);
+    for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
+    if (text) node.textContent = text;
+    svg.append(node);
+  };
+  for (const level of [1, 2, 3]) {
+    add('line', { x1: 22, x2: width, y1: y(level), y2: y(level), class: 'level-line' });
+    add('text', { x: 2, y: y(level) + 4, class: 'level-name' }, `L${level}`);
+  }
+  // Each level is a flat step; a vertical line joins it to the next.
+  const points = [];
+  [...path].forEach((digit, i) => {
+    points.push(`${24 + i * step},${y(Number(digit))}`, `${24 + (i + 1) * step},${y(Number(digit))}`);
+  });
+  add('polyline', { points: points.join(' '), class: 'level-path' });
+  return svg;
+}
+
+// Shows the drawing of a path next to the element while the pointer is on it.
+function hoverPath(element, group) {
+  element.addEventListener('mouseenter', () => {
+    const tip = $('path-tip');
+    const title = document.createElement('div');
+    title.className = 'path-name';
+    title.textContent = [...group.path].map((l) => `Level ${l}`).join(' → ');
+    const text = document.createElement('div');
+    text.textContent = group.tip;
+    tip.replaceChildren(pathSvg(group.path), title, text);
+    tip.hidden = false;
+    const at = element.getBoundingClientRect();
+    const box = tip.getBoundingClientRect();
+    tip.style.left = `${Math.max(8, Math.min(window.innerWidth - box.width - 8, at.left + at.width / 2 - box.width / 2)) + window.scrollX}px`;
+    tip.style.top = `${at.top - box.height - 8 + window.scrollY}px`;
+  });
+  element.addEventListener('mouseleave', () => { $('path-tip').hidden = true; });
+}
+
 function drawChart(groups, dense = false) {
+  $('path-tip').hidden = true;
   $('chart').classList.toggle('dense', dense);
   $('chart-labels').classList.toggle('dense', dense);
   const axis = yAxis(groups.flatMap((group) => group.bars.map((bar) => bar.value).concat(group.ref > 0 ? [group.ref] : [])), state.scale);
@@ -618,11 +742,24 @@ function drawChart(groups, dense = false) {
     bars.className = 'bars';
     for (const item of group.bars) {
       const bar = document.createElement('i');
-      bar.className = item.className;
+      bar.className = item.className || '';
+      // A striped bar: its parts bottom to top, each as tall as its share.
+      if (item.stripes) {
+        bar.classList.add('striped');
+        for (const stripe of item.stripes) {
+          if (!(stripe.value > 0)) continue;
+          const part = document.createElement('b');
+          part.className = stripe.className;
+          part.style.flexGrow = (1000 * stripe.value) / item.stripes.reduce((sum, x) => sum + (x.value > 0 ? x.value : 0), 0);
+          part.title = stripe.title;
+          bar.append(part);
+        }
+      }
       bar.style.height = `${item.value > 0 ? Math.max(axis.at(item.value), 0.8) : 0}%`;
       bar.title = item.title;
       bars.append(bar);
     }
+    if (group.path) hoverPath(bars, group);
     return bars;
   }));
   $('chart-labels').replaceChildren(...groups.map((group, i) => {
@@ -630,6 +767,7 @@ function drawChart(groups, dense = false) {
     const label = document.createElement('span');
     label.textContent = group.label;
     if (dense) label.style.left = `${(100 * (i + 0.5)) / groups.length}%`;
+    if (group.path) hoverPath(label, group);
     return label;
   }).filter(Boolean));
   // Reference curve: a line through the reference value of each group, at its centre.
@@ -763,7 +901,7 @@ async function init() {
   showSaved(data.saved);
   showMatrix();
 
-  for (const field of [...mechanicsFields(), ...openInputs()]) field.addEventListener('input', markChanges);
+  for (const field of mechanicsFields()) field.addEventListener('input', markChanges);
   for (const tab of document.querySelectorAll('.tab')) {
     tab.addEventListener('click', () => {
       for (const other of document.querySelectorAll('.tab')) other.classList.toggle('current', other === tab);
@@ -789,6 +927,8 @@ async function init() {
   for (const button of document.querySelectorAll('.wins-btn')) {
     button.addEventListener('click', () => { state.winsView = button.dataset.wins; showMatrix(); });
   }
+  $('mult-level').addEventListener('change', () => { state.multLevel = $('mult-level').value; showMatrix(); });
+  $('mult-group').addEventListener('change', () => { state.multGroup = $('mult-group').value; showMatrix(); });
   $('chunk').value = state.chunk;
   $('chunk').addEventListener('input', () => {
     const size = Number($('chunk').value);

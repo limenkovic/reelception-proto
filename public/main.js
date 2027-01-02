@@ -947,6 +947,10 @@ async function runFreeSpins() {
     }
     // No dialog between levels. The R shows what it did, the counters and the locks
     // update, and a change of level waits for the next spin to bring the new scene in.
+    if (result.respins) {
+      showScatters(result.scatters, false);
+      flashMessage(`+${result.respins} ${result.respins === 1 ? 'spin' : 'spins'}`);
+    }
     if (result.opened) {
       showScatters(result.scatters, false);
       flashMessage(openedText(result.opened));

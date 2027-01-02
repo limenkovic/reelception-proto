@@ -14,6 +14,7 @@
   <header>
     <h1>Reelception tuning</h1>
     <a href="/admin">Admin</a>
+    <span class="sample" id="sample">Press Apply to run the simulation.</span>
     <span class="status" id="status"></span>
     <button class="gear" id="gear" type="button" title="Simulation settings" aria-label="Simulation settings">&#9881;</button>
     <dialog id="settings">
@@ -72,11 +73,11 @@
             <label>Level 2 starts with <input type="number" min="1" max="50" data-key="level2"></label>
             <label>Level 3 starts with <input type="number" min="1" max="50" data-key="level3"></label>
           </div>
-          <p class="hint opens-hint">The R that opens the next level: the chance, per spin, that it lands on reel 5. It is not on the reel strips. It opens the level only when the spin also shows a multiplier or a new wild.</p>
-          <div class="fields">
-            <label>R lands on a level 1 spin, % <input type="number" min="0" max="100" step="any" data-open="1"></label>
-            <label>R lands on a level 2 spin, % <input type="number" min="0" max="100" step="any" data-open="2"></label>
-          </div>
+          <p class="hint opens-hint">The R: how many spins in 10,000 land it on reel 5, for each free spins reel set and level. It is not on the reel strips. On levels 1 and 2 it opens the next level; on level 3 it adds one spin to level 3. It counts only when the spin also shows a multiplier or a new wild.</p>
+          <table class="paytable opens-table">
+            <thead><tr><th>R lands, per 10,000 spins</th><th class="num">Level 1</th><th class="num">Level 2</th><th class="num">Level 3</th></tr></thead>
+            <tbody id="open-rows"></tbody>
+          </table>
         </div>
         <div id="mech-multipliers" hidden>
           <p class="hint">Multiplier values: the weight of each value when a multiplier symbol lands on that level. 0 means the value does not come up there; the share of the level's draws is shown beside the weight.</p>
@@ -127,7 +128,6 @@
         <div class="stat" title="By the standard deviation per spin: low under 5, medium 5 to 10, high 10 to 15, very high above 15. Rough bands in common use; there is no official scale."><span class="label">Volatility</span><span class="value" id="volatility">–</span></div>
         <div class="stat" title="Standard deviation of one paid round (the spin plus any free spins it starts), in bets"><span class="label">SD per spin</span><span class="value" id="sd">–</span></div>
       </div>
-      <p class="hint" id="sample">Press Apply to run the simulation.</p>
 
       <div class="tabs stat-tabs">
         <button class="stat-tab current" type="button" data-view="hit">Base hit frequency</button>
@@ -140,6 +140,8 @@
         <button class="fs-tab current" type="button" data-fs="levels">Feature hit frequency</button>
         <button class="fs-tab" type="button" data-fs="rtp">RTP distribution</button>
         <button class="fs-tab" type="button" data-fs="wins">Win distribution</button>
+        <button class="fs-tab" type="button" data-fs="mult">Multiplier origin</button>
+        <button class="fs-tab" type="button" data-fs="wild">Wild origin</button>
       </div>
       <p class="hint" id="matrix-hint"></p>
       <table class="paytable matrix">
@@ -151,6 +153,8 @@
         <span class="scale" id="wins-pick" hidden>
           <button class="wins-btn scale-btn current" type="button" data-wins="size">Win size</button><button class="wins-btn scale-btn" type="button" data-wins="lines">Winning lines</button>
         </span>
+        <label class="chunk-pick" id="group-pick" hidden>Group by <select id="mult-group"><option value="win">win of the spin</option><option value="mult" id="group-other">multiplier applied</option></select></label>
+        <label class="chunk-pick" id="level-pick" hidden>Spins on <select id="mult-level"><option value="all">all levels</option><option value="1">level 1</option><option value="2">level 2</option><option value="3">level 3</option></select></label>
         <label class="chunk-pick" id="chunk-pick" hidden>Chunk size <input type="number" id="chunk" min="10" max="20000" step="10"> spins</label>
         <span class="scale">
           <button class="scale-btn current" type="button" data-scale="log">Log</button><button class="scale-btn" type="button" data-scale="linear">Linear</button>
@@ -161,7 +165,9 @@
         <div class="chart" id="chart"></div>
       </div>
       <div class="chart-labels" id="chart-labels"></div>
+      <div class="path-tip" id="path-tip" hidden></div>
       <div class="legend" id="legend"><span><i class="s3"></i>x3</span><span><i class="s4"></i>x4</span><span><i class="s5"></i>x5</span></div>
+      <div class="legend" id="legend-mult" hidden><span><i class="s0"></i><span id="legend-none">No multiplier</span></span><span><i class="s3"></i><span id="legend-fresh">From the symbols of the spin</span></span><span><i class="s4"></i>Level 2 lock (silver)</span><span><i class="s5"></i>Level 3 lock (gold)</span></div>
       <div class="legend" id="legend-scatter" hidden><span><i class="s3"></i>Simulated</span><span><i class="ref"></i>Ideal: a fixed chance on every spin</span></div>
     </section>
   </main>

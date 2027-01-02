@@ -38,15 +38,17 @@ The rules are in `server/game/freeSpins.js`, the numbers in `server/game/config.
 
 ## Reel sets
 
-`server/game/reelsets.js` holds six sets: three for the base game (`base`, `baseRich`,
-`baseStacked`) and three for the free spins (`fsBase`, `fsRich`, `fsStacked`).
+`server/game/reelsets.js` holds seven sets: three for the base game (`base`, `baseRich`,
+`baseStacked`) and four for the free spins (`fsBase`, `fsWild`, `fsMult`, `fsStacked`).
 
 Free spins: every free spin is an independent draw from one of the free spins sets,
 picked by its weight on the level being played (`FS_REELS` in `server/game/config.js`;
-now 80 / 0 / 20 on every level). They are copies of the base sets with multiplier
-symbols added (about one per spin) and no scatters. The R that opens the next level is
-not on the strips: it lands on reel 5 with a set chance per spin (`FREE_SPINS.openChance`,
-now 3.6% on levels 1 and 2), clear of frozen wilds.
+now 50 / 15 / 15 / 20 on every level). They are built from the base sets, without
+scatters: the base and the stacked set carry few wilds and multiplier symbols, the
+wild-rich set many wilds, the multiplier-rich set many multiplier symbols. The R is
+not on the strips: it lands on reel 5 on a set number of spins in 10,000, set per reel
+set and level (`opens` in `FS_REELS`, now 1,200, and 600 on the stacked set, levels 1 and 2), clear of frozen wilds.
+On level 3 an R adds one spin to level 3 (`FREE_SPINS.respin`; its weight is 0 for now).
 
 Base game: every spin is an independent draw from one of the three base sets, picked by
 weight (`BASE_REELS` in `server/game/config.js`):
@@ -194,7 +196,7 @@ Keys then set up the next spin (including the next automatic free spin) and can 
 ```
 server/index.js         HTTP API and static file hosting
 server/game/config.js   symbols, paytable, paylines, bets, free spins rules
-server/game/reelsets.js reel strips: three base game sets, three free spins sets
+server/game/reelsets.js reel strips: three base game sets, four free spins sets
 server/game/engine.js   spin and win evaluation
 server/game/freeSpins.js free spins rules (levels, counters, silver and gold locks)
 server/tuning.js        tuning screen backend

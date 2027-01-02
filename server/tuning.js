@@ -21,7 +21,7 @@ const os = require('os');
 const { fork } = require('child_process');
 const config = require('./game/config');
 const { buildSet } = require('../scripts/lib/strips');
-const { WIN_EDGES, FEATURE_EDGES } = require('../scripts/lib/math');
+const { WIN_EDGES, FEATURE_EDGES, MULT_EDGES, WILD_EDGES, SPIN_WIN_EDGES } = require('../scripts/lib/math');
 
 const SAVE_DIR = path.join(__dirname, '..', 'data', 'tuning');
 const WORKER = path.join(__dirname, '..', 'scripts', 'tune_worker.js');
@@ -74,6 +74,7 @@ function cleanSpins(spins) {
 const MULTIPLIER_ROWS = [2, 3, 4, 5, 8, 10, 15, 20, 25, 50, 75, 100];
 const LEVELS = [1, 2, 3];
 const MAX_WEIGHT = 1000000;
+const MAX_PATHS = 18; // level paths the free spins tab lists
 
 // Returns clean multiplier weights, { level: { value: weight } } with every row, or
 // null: whole weights, 0 or more, at least one above 0 per level.
@@ -162,26 +163,15 @@ function cleanFsReels(fsReels) {
     const weights = Object.fromEntries(LEVELS.map((level) => [level, Number(given.weights[level])]));
     const seed = cleanSeed(given.seed);
     const counts = cleanCounts(given.counts, FS_SYMBOLS, [config.MULTIPLIER], set.stack);
+    // How many spins in 10,000 land the R, per level; left out, the live values.
+    const opens = Object.fromEntries(LEVELS.map((level) => [level, given.opens === undefined ? set.opens[level] : Number(given.opens && given.opens[level])]));
+    if (!Object.values(opens).every((n) => Number.isInteger(n) && n >= 0 && n <= 10000)) return null;
     if (!Object.values(weights).every(okWeight) || seed === undefined || !counts) return null;
-    out.push({ id: set.id, name: set.name, weights, seed, counts });
+    out.push({ id: set.id, name: set.name, weights, opens, seed, counts });
   }
   return LEVELS.every((level) => out.some((set) => set.weights[level] > 0)) ? out : null;
 }
-const liveFsReels = () => FS_SETS.map((set) => ({ id: set.id, name: set.name, weights: { ...set.weights }, seed: null, counts: countsOf(config.REEL_SETS[set.id], FS_SYMBOLS) }));
-
-// The chance, in percent, that the R which opens the next level lands on a spin of
-// level 1 and of level 2: { 1: percent, 2: percent }, each from 0 to 100, or null.
-function cleanOpens(opens) {
-  if (!opens || typeof opens !== 'object') return null;
-  const out = {};
-  for (const level of [1, 2]) {
-    const percent = Number(opens[level]);
-    if (!Number.isFinite(percent) || percent < 0 || percent > 100) return null;
-    out[level] = percent;
-  }
-  return out;
-}
-const liveOpens = () => Object.fromEntries([1, 2].map((level) => [level, Math.round(config.FREE_SPINS.openChance[level] * 1e6) / 1e4]));
+const liveFsReels = () => FS_SETS.map((set) => ({ id: set.id, name: set.name, weights: { ...set.weights }, opens: { ...set.opens }, seed: null, counts: countsOf(config.REEL_SETS[set.id], FS_SYMBOLS) }));
 
 // Puts a parameter set into the game config of this process.
 function applyTo(params) {
@@ -196,11 +186,11 @@ function applyTo(params) {
   }
   for (const [i, set] of params.fsReels.entries()) {
     Object.assign(config.FS_REELS[i].weights, set.weights);
+    Object.assign(config.FS_REELS[i].opens, set.opens);
     const live = config.REEL_SETS[set.id];
     if (set.seed === null && sameCounts(set.counts, countsOf(live, FS_SYMBOLS))) continue;
     buildSet(set.counts, set.seed === null ? 1 : set.seed, config.FS_REELS[i].stack || 1).forEach((strip, reel) => live[reel].splice(0, live[reel].length, ...strip));
   }
-  for (const level of [1, 2]) config.FREE_SPINS.openChance[level] = params.opens[level] / 100;
   for (const [symbol, row] of Object.entries(params.paytable)) Object.assign(config.PAYTABLE[symbol], row);
   Object.assign(config.FREE_SPINS.awards, params.spins.base);
   config.FREE_SPINS.levelSpins[2] = params.spins.level2;
@@ -218,8 +208,7 @@ function cleanParams(params) {
   // Sets saved before the multiplier weights could be edited take the live ones.
   const multipliers = params && params.multipliers === undefined ? liveMultipliers() : cleanMultipliers(params && params.multipliers);
   const fsReels = cleanFsReels(params && params.fsReels);
-  const opens = params && params.opens === undefined ? liveOpens() : cleanOpens(params && params.opens);
-  return paytable && spins && baseReels && multipliers && fsReels && opens ? { paytable, spins, baseReels, multipliers, fsReels, opens } : null;
+  return paytable && spins && baseReels && multipliers && fsReels ? { paytable, spins, baseReels, multipliers, fsReels } : null;
 }
 
 // The parameters the game runs on now.
@@ -229,7 +218,6 @@ const liveParams = () => ({
   baseReels: liveBaseReels(),
   multipliers: liveMultipliers(),
   fsReels: liveFsReels(),
-  opens: liveOpens(),
 });
 
 // Puts a parameter set live, for every round from now on.
@@ -395,6 +383,39 @@ function combine(parts) {
       visits: Object.fromEntries([2, 3].map((l) => [l, {
         any: sum((p) => p.features.visits[l].any), many: sum((p) => p.features.visits[l].many), opened: sum((p) => p.features.visits[l].opened),
       }])),
+      // Features by their path through the levels ("12321": level 1, up to 2, up to 3,
+      // back down): the most common ones, most frequent first, and the rest together.
+      paths: (() => {
+        const counts = {};
+        for (const part of parts) for (const [path, n] of Object.entries(part.features.paths)) counts[path] = (counts[path] || 0) + n;
+        const all = Object.entries(counts).map(([path, features]) => ({ path, features })).sort((a, b) => b.features - a.features || a.path.localeCompare(b.path));
+        const top = all.slice(0, MAX_PATHS);
+        return { top, different: all.length, other: all.slice(MAX_PATHS).reduce((total, p) => total + p.features, 0) };
+      })(),
+      // Winning free spins per level, grouped by the multiplier applied (multipliers:
+      // from and to inclusive, the first bucket is x1, no multiplier) and by the win of
+      // the spin in bets (spinWins: from exclusive, to inclusive); to null = no upper
+      // end. Per bucket: spins, rtp (its win as a share of the bet), the sums of the
+      // parts of the multiplier (fresh: the symbols of the spin, silver: the level 2
+      // lock, gold: the level 3 lock), and the rtp split by those parts (rtpFresh,
+      // rtpSilver, rtpGold; the rest had no multiplier).
+      ...(() => {
+        const group = (key, range) => Object.fromEntries([1, 2, 3].map((l) => [l, parts[0].features[key][l].map((_, i) => {
+          const add = (field) => sum((p) => p.features[key][l][i][field]);
+          const rtp = (field) => (add(field) / nF) * triggerChance;
+          return { ...range(i), spins: add('spins'), rtp: rtp('win'), fresh: add('fresh'), silver: add('silver'), gold: add('gold'), rtpFresh: rtp('wFresh'), rtpSilver: rtp('wSilver'), rtpGold: rtp('wGold') };
+        })]));
+        return {
+          multipliers: group('multBuckets', (i) => ({ from: i === 0 ? 1 : i === 1 ? 2 : MULT_EDGES[i - 2] + 1, to: i === 0 ? 1 : i <= MULT_EDGES.length ? MULT_EDGES[i - 1] : null })),
+          spinWins: group('multWinBuckets', (i) => ({ from: i ? SPIN_WIN_EDGES[i - 1] : 0, to: i < SPIN_WIN_EDGES.length ? SPIN_WIN_EDGES[i] : null })),
+          // The same for the wilds on the board, grouped by their number (wilds: from and
+          // to inclusive, the first bucket is no wilds) and by the win of the spin
+          // (wildWins). The parts are numbers of wilds: landed on the spin (fresh),
+          // frozen in the level 2 lock (silver), locked on level 3 (gold).
+          wilds: group('wildBuckets', (i) => ({ from: i === 0 ? 0 : i === 1 ? 1 : WILD_EDGES[i - 2] + 1, to: i === 0 ? 0 : i <= WILD_EDGES.length ? WILD_EDGES[i - 1] : null })),
+          wildWins: group('wildWinBuckets', (i) => ({ from: i ? SPIN_WIN_EDGES[i - 1] : 0, to: i < SPIN_WIN_EDGES.length ? SPIN_WIN_EDGES[i] : null })),
+        };
+      })(),
       // What the spins played on each level paid.
       levels: Object.fromEntries([1, 2, 3].map((l) => {
         const spins = sum((p) => p.features.perLevel[l].spins);

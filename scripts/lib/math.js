@@ -212,6 +212,12 @@ function simulateBase(spins, seed = 1) {
 
 // Plays `features` whole features with a seeded generator and reports averages.
 // Wins are in bets. The trigger size follows the base game's own distribution.
+// Upper ends (inclusive) of the buckets of the multiplier applied to a winning free spin.
+const MULT_EDGES = [5, 10, 20, 50, 100, 200, 500];
+// Upper ends (inclusive) of the buckets of the number of wilds on the board.
+const WILD_EDGES = [1, 2, 3, 4, 6, 9];
+// Upper ends (inclusive) of the buckets of the win of one free spin, in bets.
+const SPIN_WIN_EDGES = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000];
 // Edges of the feature win buckets, in bets.
 const FEATURE_EDGES = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000];
 
@@ -235,6 +241,33 @@ function simulateFeatures(features, seed = 1) {
   // Features by the size of the whole win: under 1 bet, 1 to 2, ... (FEATURE_EDGES).
   out.winBuckets = new Array(FEATURE_EDGES.length + 1).fill(0);
   out.winBucketSums = new Array(FEATURE_EDGES.length + 1).fill(0);
+  // Winning free spins per level, grouped two ways: by the multiplier applied (bucket 0
+  // is no multiplier, x1, then up to each of MULT_EDGES, then above the last) and by
+  // the win of the spin in bets (up to each of SPIN_WIN_EDGES, then above). Per bucket:
+  // the spins, their win in bets, the sums of the three parts of the multiplier - from
+  // the symbols of the spin (fresh), the level 2 lock (silver) and the level 3 lock
+  // (gold) - and the win split by those parts in proportion (wFresh, wSilver, wGold;
+  // the rest of the win had no multiplier).
+  const cells = (n) => Array.from({ length: n }, () => ({ spins: 0, win: 0, fresh: 0, silver: 0, gold: 0, wFresh: 0, wSilver: 0, wGold: 0 }));
+  out.multBuckets = {};
+  out.multWinBuckets = {};
+  for (const l of levels) {
+    out.multBuckets[l] = cells(MULT_EDGES.length + 2);
+    out.multWinBuckets[l] = cells(SPIN_WIN_EDGES.length + 1);
+  }
+  // The same for the wilds on the board: grouped by their number (bucket 0 is none,
+  // then up to each of WILD_EDGES, then above) and by the win of the spin. The parts
+  // are the wilds that landed on the spin (fresh), those frozen in the level 2 lock
+  // (silver) and those locked on level 3 (gold); the win is split by their numbers.
+  out.wildBuckets = {};
+  out.wildWinBuckets = {};
+  for (const l of levels) {
+    out.wildBuckets[l] = cells(WILD_EDGES.length + 2);
+    out.wildWinBuckets[l] = cells(SPIN_WIN_EDGES.length + 1);
+  }
+  // Features by their path through the levels: the levels in the order they were
+  // played, each change of level one digit ("12321"): { path: features }.
+  out.paths = {};
   out.byTop = {};
   for (const l of levels) out.byTop[l] = { features: 0, win: 0, small: 0 };
   // Features that opened level 2 / level 3 at least once (any) and more than once
@@ -247,15 +280,49 @@ function simulateFeatures(features, seed = 1) {
     let win = 0;
     let spins = 0;
     const opened = { 2: 0, 3: 0 };
+    let path = '';
     while (state) {
+      const heldSilver = state.silver.wilds.length;
+      const heldGold = state.gold.wilds.length;
       const spin = freeSpins.playFreeSpin(state, rng);
       const lv = out.perLevel[spin.level];
       top = Math.max(top, spin.level);
+      if (path.charCodeAt(path.length - 1) - 48 !== spin.level) path += spin.level;
       lv.spins++;
       lv.win += spin.totalWin / bet;
       lv.cash += spin.multipliers.length;
       lv.wildsLanded += spin.newWilds.length;
-      if (spin.totalWin > 0) lv.hits++;
+      if (spin.totalWin > 0) {
+        lv.hits++;
+        const m = spin.multiplier;
+        const won = spin.totalWin / bet;
+        const at = MULT_EDGES.findIndex((edge) => m.applied <= edge);
+        const byWin = SPIN_WIN_EDGES.findIndex((edge) => won <= edge);
+        for (const cell of [
+          out.multBuckets[spin.level][m.applied <= 1 ? 0 : at < 0 ? MULT_EDGES.length + 1 : at + 1],
+          out.multWinBuckets[spin.level][byWin < 0 ? SPIN_WIN_EDGES.length : byWin],
+        ]) {
+          cell.spins++;
+          cell.win += won;
+          if (m.applied > 1) {
+            cell.fresh += m.fromSymbols; cell.silver += m.silverBefore; cell.gold += m.goldBefore;
+            cell.wFresh += (won * m.fromSymbols) / m.applied; cell.wSilver += (won * m.silverBefore) / m.applied; cell.wGold += (won * m.goldBefore) / m.applied;
+          }
+        }
+        const wilds = spin.newWilds.length + heldSilver + heldGold;
+        const wildAt = WILD_EDGES.findIndex((edge) => wilds <= edge);
+        for (const cell of [
+          out.wildBuckets[spin.level][wilds === 0 ? 0 : wildAt < 0 ? WILD_EDGES.length + 1 : wildAt + 1],
+          out.wildWinBuckets[spin.level][byWin < 0 ? SPIN_WIN_EDGES.length : byWin],
+        ]) {
+          cell.spins++;
+          cell.win += won;
+          if (wilds > 0) {
+            cell.fresh += spin.newWilds.length; cell.silver += heldSilver; cell.gold += heldGold;
+            cell.wFresh += (won * spin.newWilds.length) / wilds; cell.wSilver += (won * heldSilver) / wilds; cell.wGold += (won * heldGold) / wilds;
+          }
+        }
+      }
       if (spin.opened) opened[spin.opened.level]++;
       win += spin.totalWin / bet;
       spins++;
@@ -281,6 +348,7 @@ function simulateFeatures(features, seed = 1) {
       if (opened[l] >= 1) out.visits[l].any++;
       if (opened[l] >= 2) out.visits[l].many++;
     }
+    out.paths[path] = (out.paths[path] || 0) + 1;
     out.byTop[top].features++;
     out.byTop[top].win += win;
     if (win < 5) out.byTop[top].small++;
@@ -294,7 +362,7 @@ function simulateFeatures(features, seed = 1) {
   return out;
 }
 
-module.exports = { FEATURE_EDGES,
+module.exports = { FEATURE_EDGES, MULT_EDGES, WILD_EDGES, SPIN_WIN_EDGES,
   seededRng, expectedInView, chanceInView, scatterCountChances, naturalTriggerChances, triggerGaps, triggerChances, baseReturn,
   lineReturn, spinHitRate, simulateBase, WIN_EDGES, simulateFeatures,
 };

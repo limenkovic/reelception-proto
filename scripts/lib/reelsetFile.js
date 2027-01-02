@@ -12,9 +12,10 @@ const TITLES = {
   base: 'Base game. No multiplier symbols. Few scatters (SILVER).',
   baseRich: 'Base game, scatter-rich: the base reels with more scatters on reels 1 to 4 (see RICH_REELS in the config).',
   baseStacked: 'Base game, stacked: symbols in stacks of three, for wins on many lines at once.',
-  fsBase: 'Free spins, copy of the base reels: multiplier symbols added, no scatters.',
-  fsRich: 'Free spins, copy of the scatter-rich reels (same counts as the copy of the base reels; not drawn for now).',
-  fsStacked: 'Free spins, copy of the stacked reels: multiplier symbols added, no scatters.',
+  fsBase: 'Free spins, base reels: no scatters, few wilds and multiplier symbols.',
+  fsWild: 'Free spins, wild-rich reels: the wilds of the base game, few multiplier symbols.',
+  fsMult: 'Free spins, multiplier-rich reels: many multiplier symbols, few wilds.',
+  fsStacked: 'Free spins, stacked reels: symbols in stacks of three, few wilds and multiplier symbols.',
 };
 
 function formatStrip(strip) {

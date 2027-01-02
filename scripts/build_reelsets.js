@@ -50,12 +50,16 @@ const baseReel = (i, scatters) => {
   return { ...counts, WILD: BASE_WILDS[i], SILVER: scatters };
 };
 
-// Free spins: copies of the base game sets without scatters. Multiplier symbols (CASH)
-// are added so that a spin shows about one on average. Which set a level draws, and
-// how often, is set by the weights in FS_REELS (server/game/config.js); the R that
-// opens the next level lands by chance and is not on the strips.
-const FS_CASH = 5;
-const FS_STACKED_CASH = 4;
+// Free spins: built from the base game sets, without scatters. The base and the
+// stacked copy carry about half the wilds of the base game and few multiplier symbols
+// (CASH); the wild-rich set has the base game's wilds and few multiplier symbols, the
+// multiplier-rich set the other way round. Which set a level draws, and how often, is
+// set by the weights in FS_REELS (server/game/config.js); the R lands by chance and is
+// not on the strips.
+const FS_WILDS = { few: [2, 3, 3, 4, 3], rich: BASE_WILDS };
+const FS_CASH = { few: 2, rich: 5 };
+const FS_STACKED_WILDS = [3, 3, 3, 3, 0];
+const FS_STACKED_CASH = 2;
 const fsReel = (counts, wilds, cash) => (i) => ({ ...counts(i), WILD: wilds[i], CASH: cash });
 const baseSymbols = (i) => { const { WILD, SILVER, ...rest } = baseReel(i, 0); return rest; };
 
@@ -63,13 +67,14 @@ const DESIGN = {
   base: reels((i) => baseReel(i, BASE_SCATTERS[i])),
   baseRich: reels((i) => baseReel(i, RICH_SCATTERS[i])),
   baseStacked: reels((i) => ({ ...STACKED, WILD: STACKED_WILDS[i], SILVER: BASE_SCATTERS[i] })),
-  fsBase: reels(fsReel(baseSymbols, BASE_WILDS, FS_CASH)),
-  fsRich: reels(fsReel(baseSymbols, BASE_WILDS, FS_CASH)),
-  fsStacked: reels(fsReel(() => STACKED, STACKED_WILDS, FS_STACKED_CASH)),
+  fsBase: reels(fsReel(baseSymbols, FS_WILDS.few, FS_CASH.few)),
+  fsWild: reels(fsReel(baseSymbols, FS_WILDS.rich, FS_CASH.few)),
+  fsMult: reels(fsReel(baseSymbols, FS_WILDS.few, FS_CASH.rich)),
+  fsStacked: reels(fsReel(() => STACKED, FS_STACKED_WILDS, FS_STACKED_CASH)),
 };
 
 
-const SEEDS = { base: 1000, baseRich: 1500, baseStacked: 1700, fsBase: 2300, fsRich: 2500, fsStacked: 2700 };
+const SEEDS = { base: 1000, baseRich: 1500, baseStacked: 1700, fsBase: 2300, fsWild: 2400, fsMult: 2500, fsStacked: 2700 };
 
 function build() {
   const sets = {};

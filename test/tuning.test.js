@@ -103,52 +103,68 @@ test('free spins reel sets: weights per level, counts and the chance of the R ar
   const before = tuning.liveParams();
   const old = config.FS_REELS.map((set) => config.REEL_SETS[set.id].map((strip) => strip.slice()));
   const params = JSON.parse(JSON.stringify(before));
+  for (const set of params.fsReels) set.weights = { 1: 0, 2: 0, 3: 0 };
   params.fsReels[0].weights = { 1: 1, 2: 0, 3: 3 };
   params.fsReels[2].weights = { 1: 1, 2: 5, 3: 1 };
-  params.opens = { 1: 12.5, 2: 0 };
+  params.fsReels[0].opens = { 1: 1250, 2: 0, 3: 40 };
   params.fsReels[0].counts[0].CASH = 2;
   tuning.push(tuning.cleanParams(params));
   assert.equal(config.fsReels(1)[0].chance, 0.5);
   assert.equal(config.fsReels(2)[2].chance, 1);
   assert.equal(config.fsReels(3)[0].chance, 0.75);
-  assert.deepEqual(config.FREE_SPINS.openChance, { 1: 0.125, 2: 0 });
+  assert.deepEqual(config.fsReels(1).map((set) => set.rChance), [0.125, ...before.fsReels.slice(1).map((set) => set.opens[1] / 10000)]);
+  assert.equal(config.fsReels(3)[0].rChance, 0.004);
   assert.equal(config.REEL_SETS.fsBase[0].filter((s) => s === 'CASH').length, 2);
   const bad = JSON.parse(JSON.stringify(params));
-  assert.equal(tuning.cleanParams({ ...bad, opens: { 1: 101, 2: 0 } }), null); // a chance, in percent
+  bad.fsReels[1].opens[1] = 10001;
+  assert.equal(tuning.cleanParams(bad), null); // spins in 10,000
+  bad.fsReels[1].opens[1] = 0;
   for (const set of bad.fsReels) set.weights[2] = 0;
   assert.equal(tuning.cleanParams(bad), null); // every level needs a set
   const { fsReels, ...older } = before;
   assert.deepEqual(tuning.cleanParams(older).fsReels.map((s) => s.weights), params.fsReels.map((s) => s.weights)); // older saved sets take the live ones
   config.FS_REELS.forEach((set, i) => {
     Object.assign(set.weights, before.fsReels[i].weights);
+    Object.assign(set.opens, before.fsReels[i].opens);
     old[i].forEach((strip, reel) => config.REEL_SETS[set.id][reel].splice(0, config.REEL_SETS[set.id][reel].length, ...strip));
   });
-  Object.assign(config.FREE_SPINS.openChance, { 1: before.opens[1] / 100, 2: before.opens[2] / 100 });
   assert.deepEqual(tuning.liveParams().fsReels, before.fsReels);
-  assert.deepEqual(tuning.liveParams().opens, before.opens);
 });
 
-test('the R lands on reel 5 about as often as its chance says, never on level 3', () => {
+test('the R lands on reel 5 about as often as its weight says; on level 3 it adds a spin', () => {
   const freeSpins = require('../server/game/freeSpins');
   const { seededRng } = require('../scripts/lib/math');
-  const before = { ...config.FREE_SPINS.openChance };
-  Object.assign(config.FREE_SPINS.openChance, { 1: 0.25, 2: 0.25 });
+  const before = config.FS_REELS.map((set) => ({ ...set.opens }));
+  for (const set of config.FS_REELS) Object.assign(set.opens, { 1: 2500, 2: 2500, 3: 0 });
   const rng = seededRng(5);
-  const seen = { 1: 0, 2: 0, 3: 0 };
-  const spins = { 1: 0, 2: 0, 3: 0 };
-  for (let i = 0; i < 3000; i++) {
-    let state = freeSpins.afterBaseSpin(3, 100, 0).freeSpins;
-    while (state) {
-      const spin = freeSpins.playFreeSpin(state, rng);
-      spins[spin.level]++;
-      const at = spin.grid.flatMap((column, reel) => column.map((s) => (config.SCATTERS.includes(s) ? reel : -1))).filter((reel) => reel >= 0);
-      assert.ok(at.every((reel) => reel === config.REELS - 1));
-      if (at.length) seen[spin.level]++;
-      state = spin.freeSpins;
+  const run = () => {
+    const seen = { 1: 0, 2: 0, 3: 0 };
+    const spins = { 1: 0, 2: 0, 3: 0 };
+    let respins = 0;
+    for (let i = 0; i < 3000; i++) {
+      let state = freeSpins.afterBaseSpin(3, 100, 0).freeSpins;
+      while (state) {
+        const spin = freeSpins.playFreeSpin(state, rng);
+        spins[spin.level]++;
+        respins += spin.respins;
+        const at = spin.grid.flatMap((column, reel) => column.map((s) => (config.SCATTERS.includes(s) ? reel : -1))).filter((reel) => reel >= 0);
+        assert.ok(at.every((reel) => reel === config.REELS - 1));
+        if (at.length) seen[spin.level]++;
+        if (spin.level !== 3) assert.equal(spin.respins, 0);
+        state = spin.freeSpins;
+      }
     }
-  }
-  assert.ok(Math.abs(seen[1] / spins[1] - 0.25) < 0.02, String(seen[1] / spins[1]));
-  assert.ok(seen[2] > 0 && seen[2] / spins[2] <= 0.27);
-  assert.equal(seen[3], 0);
-  Object.assign(config.FREE_SPINS.openChance, before);
+    return { seen, spins, respins };
+  };
+  const a = run();
+  assert.ok(Math.abs(a.seen[1] / a.spins[1] - 0.25) < 0.02, String(a.seen[1] / a.spins[1]));
+  assert.ok(a.seen[2] > 0 && a.seen[2] / a.spins[2] <= 0.27);
+  assert.equal(a.seen[3], 0);
+  assert.equal(a.respins, 0);
+  // With the respin R on, level 3 gets more spins per opening than the one it starts with.
+  for (const set of config.FS_REELS) set.opens[3] = 5000;
+  const b = run();
+  assert.ok(b.seen[3] > 0 && b.respins > 0);
+  assert.ok(b.spins[3] / b.seen[2] > a.spins[3] / a.seen[2]);
+  config.FS_REELS.forEach((set, i) => Object.assign(set.opens, before[i]));
 });

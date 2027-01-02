@@ -90,7 +90,7 @@ test('scatters pay nothing on a line and wilds do not stand in for them', () => 
   assert.equal(evaluateLine(['SILVER', 'WILD', 'WILD', 'J', 'J']).multiplier, 0);
 });
 
-test('there are three base game and three free spins reel sets of five reels', () => {
+test('there are three base game and four free spins reel sets of five reels', () => {
   assert.deepEqual(Object.keys(config.REEL_SETS).sort(), [...config.BASE_REELS, ...config.FS_REELS].map((set) => set.id).sort());
   for (const mode of Object.keys(config.REEL_SETS)) {
     assert.equal(config.REEL_SETS[mode].length, config.REELS, mode);
@@ -141,9 +141,10 @@ test('scatters are on the base game reels only, and only the base game scatter',
   for (const set of config.BASE_REELS) assert.ok(!config.REEL_SETS[set.id].flat().some((s) => s === 'DIAMOND' || s === 'EMERALD'), set.id);
 });
 
-test('a free spin shows about one multiplier symbol on average', () => {
-  for (const set of config.FS_REELS) {
-    const perSpin = config.REEL_SETS[set.id].reduce((sum, strip) => sum + (3 * strip.filter((s) => s === config.MULTIPLIER).length) / strip.length, 0);
-    assert.ok(perSpin > 0.9 && perSpin < 1.1, `${set.id}: ${perSpin}`);
-  }
+test('the wild-rich and the multiplier-rich free spins reels carry more of their symbol', () => {
+  const perSpin = (id, symbol) => config.REEL_SETS[id].reduce((sum, strip) => sum + (3 * strip.filter((s) => s === symbol).length) / strip.length, 0);
+  assert.ok(perSpin('fsWild', config.WILD) > 1.5 * perSpin('fsBase', config.WILD));
+  assert.ok(perSpin('fsMult', config.MULTIPLIER) > 1.5 * perSpin('fsBase', config.MULTIPLIER));
+  assert.ok(perSpin('fsWild', config.MULTIPLIER) < 0.6 * perSpin('fsMult', config.MULTIPLIER));
+  assert.ok(perSpin('fsMult', config.WILD) < 0.7 * perSpin('fsWild', config.WILD));
 });
